@@ -13,7 +13,15 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from ev_coldstart.model import Params, broadcast, forward, init_params, l1_per_station, l2_sp
+from ev_coldstart.model import (
+    BACKBONES,
+    Params,
+    broadcast,
+    forward,
+    init_params,
+    l1_per_station,
+    l2_sp,
+)
 
 HOURS = 24
 WINDOW = 2 * HOURS
@@ -30,6 +38,11 @@ class TrainSettings:
     daily_steps: int
     chunk_size: int
     amp: bool = False  # fp16 autocast for the forward pass on CUDA (declared in the config)
+    backbone: str = "gru"  # "gru", "lstm" or "dlinear" (#139 eq. 4, chosen on dev)
+
+    def __post_init__(self) -> None:
+        if self.backbone not in BACKBONES:
+            raise ValueError(f"unknown backbone {self.backbone!r}; expected one of {BACKBONES}")
 
 
 @dataclass(frozen=True)
@@ -83,7 +96,9 @@ def pretrain_source(
 ) -> tuple[Params, list[float]]:
     """One shared model on all source stations, pre-T0 only. series [N, L] scaled, calendar [N, L, 32]."""
     generator = torch.Generator().manual_seed(seed)
-    params = init_params(1, settings.hidden, settings.head, generator, device)
+    params = init_params(
+        1, settings.hidden, settings.head, generator, device, backbone=settings.backbone
+    )
     for value in params.values():
         value.requires_grad_(True)
     optimizer = _adam(params, settings.lr, device)
@@ -179,7 +194,9 @@ def replay_neural(
         cal = torch.tensor(calendar, device=device)[rows]
         c = torch.tensor(scale, device=device)[rows]
         generator = torch.Generator().manual_seed(seed * 1009 + k)
-        random_init = init_params(len(chunk), settings.hidden, settings.head, generator, device)
+        random_init = init_params(
+            len(chunk), settings.hidden, settings.head, generator, device, settings.backbone
+        )
         from_source = broadcast(source, len(chunk))
         is_random = torch.tensor([v.init == "random" for v, _ in chunk], device=device)
         params = {}
