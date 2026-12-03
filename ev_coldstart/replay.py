@@ -204,16 +204,18 @@ def replay_naive(values: np.ndarray, t0: int, k: int, eval_days: int) -> dict[st
 def replay_chronos(
     pipeline, values: np.ndarray, t0: int, k: int, eval_days: int, batch: int
 ) -> np.ndarray:
-    """M11: Chronos-2 zero-shot median with all labels known so far as context."""
-    out = np.zeros((len(values), eval_days, HOURS), dtype=np.float32)
+    """M11: Chronos-2 zero-shot median with all labels known so far as context.
+
+    All (station, day) contexts go to one predict call; Chronos batches them internally.
+    """
     flat = values.reshape(len(values), -1)
-    for day in range(eval_days):
-        lo, hi = (t0 - k) * HOURS, (t0 + day) * HOURS
-        contexts = [torch.tensor(row[lo:hi]) for row in flat]
-        for b in range(0, len(contexts), batch):
-            _, median = pipeline.predict_quantiles(
-                contexts[b : b + batch], prediction_length=HOURS, quantile_levels=[0.5]
-            )
-            for j, m in enumerate(median):
-                out[b + j, day] = np.clip(m.reshape(-1).float().cpu().numpy(), 0, None)
-    return out
+    contexts = [
+        torch.tensor(row[(t0 - k) * HOURS : (t0 + day) * HOURS])
+        for row in flat
+        for day in range(eval_days)
+    ]
+    _, median = pipeline.predict_quantiles(
+        contexts, prediction_length=HOURS, quantile_levels=[0.5], batch_size=batch
+    )
+    forecast = np.stack([m.reshape(-1).float().cpu().numpy() for m in median])
+    return np.clip(forecast, 0, None).reshape(len(values), eval_days, HOURS)
