@@ -4,7 +4,7 @@ Issue [#18](https://github.com/HungLD9505/adaptive-retention-ev/issues/18), firs
 
 ## 1. Authority and boundaries
 
-[Report 1](../../adaptive_retention_report_1.pdf) §4/7 governs the 24→24 task, initial histories of 7/14/28 days, permitted information, separate entity roles and forecast-before-label ordering. [Research Flow §9](../MASTER_RESEARCH_FLOW.md) provides reference dimensions and settings. The feature order and cyclic encodings below are implementation choices submitted for explicit review; they are not claimed as immutable Report 1 constants.
+[Report 1](../../adaptive_retention_report_1.pdf) §4/7 governs the 24→24 task, initial histories of 7/14/28 days, permitted information, separate entity roles and forecast-before-label ordering. The unified cold-start framework ([#139](https://github.com/HungLD9505/adaptive-retention-ev/issues/139)) now sets the protocol: k ∈ {1, 2, 4, 7, 14, 28, 56} days, mean scaling, one-hot calendar with holidays and a new station split; its implementation is `ev_coldstart/` (#141). This contract describes the earlier `ev_inputs` interface. The feature order and cyclic encodings below are implementation choices submitted for explicit review; they are not claimed as immutable Report 1 constants.
 
 [PR #25](https://github.com/HungLD9505/adaptive-retention-ev/pull/25) supplies the UrbanEV hourly proposal; [#29](https://github.com/HungLD9505/adaptive-retention-ev/pull/29) supplies the CHARGED profile. Their outputs/contracts remain pending review/integration. Development may proceed with independent fixtures. Official data artifacts and accepted sample counts must wait for reviewed, integrated hourly inputs and a documented input-run acceptance gate.
 
@@ -173,7 +173,7 @@ Later code must enforce this separation rather than pass a giant record containi
 
 ## 6. Scaling and split references — detailed algorithms come next
 
-The shared interface requires an identified, finite, positive energy scale and invertible relation `energy_kwh = energy_scaled * energy_scale`. The Research Flow proposes p95 scaling from permitted history. Scale fitting population, quantile interpolation, all-zero/empty-prefix fallback and persistence granularity must be explicitly designed/reviewed in the next slice; none is silently selected here.
+The shared interface requires an identified, finite, positive energy scale and invertible relation `energy_kwh = energy_scaled * energy_scale`. The earlier Research Flow proposed p95 scaling; #139 replaces it with mean scaling (`ev_coldstart.replay.mean_abs_scale`). Scale fitting population, quantile interpolation, all-zero/empty-prefix fallback and persistence granularity must be explicitly designed/reviewed in the next slice; none is silently selected here.
 
 Scalers may not use future values or fit a joint source/target population using unavailable held-out/final data. Applying an agreed scaler rule to a final target's permitted initial prefix is allowed; using its later stream to fit or choose that rule is not. Target initialization must respect its own history budget. The normalization used by all compared candidates must agree and stay fixed for the replay unless a separately reviewed protocol explicitly allows otherwise. The same normalized target input goes to trainable and frozen-reference encoders in retention comparisons. Do not feed metadata full-period totals into normalization or selection.
 
