@@ -20,7 +20,7 @@ method row is scored on the same dev stations, days and hours.
 | `tools/coldstart_inputs.py` | Per-dataset settings merge (`train_from`), dev lambda*(k) pooled over dev runs | eq. (11), M8′ |
 | `tools/coldstart_lock.py` | Proposes the fixed final lambda grid and fills dev lambda* into the final config, writes the lock file; guard for `--role final` | rule 5, §8 |
 | `tools/coldstart_chronos_cache.py` | Optional cache of M11 (Chronos-2) forecasts shared by jobs, keyed by an input hash | §4 |
-| `tools/make_job_notebooks.py` | Generates Colab and Kaggle (T4 x2) job notebooks (one per dataset × seed group) | — |
+| `tools/make_job_notebooks.py` | Generates Colab and Kaggle (T4 x2) job notebooks (one per dataset × seed group, optionally × k group plus an M9 job) | — |
 
 ## Running
 
@@ -34,6 +34,42 @@ python -m tools.coldstart_analyze --run <run dir> [<run dir> ...] --out <analysi
 `--seeds` and `--datasets` split the work across machines; they are recorded in the manifest
 as `cli_overrides`. Each run writes a new directory `coldstart-<UTC>-<commit>-s<seeds>` and never
 overwrites another. GPU notebooks for Colab and Kaggle are in `notebooks/coldstart_jobs/`.
+
+### Split jobs (k groups) for short GPU sessions
+
+A full run of one (dataset, seed) can take longer than a free Colab session (CHARGED: about
+9 h on a T4, mostly lambda bracketing). It can be split by k without changing any method:
+
+```sh
+# one job per k group (same config, seed and dataset); stage one only for these k
+python -m tools.coldstart_e2e --config <cfg> --out <runs> --seeds 0 --datasets charged --k-list 1 2
+python -m tools.coldstart_e2e --config <cfg> --out <runs> --seeds 0 --datasets charged --k-list 4
+...
+# dev only: M9 for every k from the lambda*(k) of those runs
+python -m tools.coldstart_e2e --config <cfg> --out <runs> --m9-from <k-group run dirs of seed 0>
+python -m tools.coldstart_analyze --run <all k-group runs> <M9 runs> --out <analysis dir>
+```
+
+Each job pretrains the same source model (deterministic given the seed) and runs every stage-one
+row for its k exactly as a full run: lambda bracketing (or the fixed grid), M3, M11 and, in final
+runs, M10. Its manifest records `cli_overrides.k_list`, `partial_k: true` and a run ID ending in
+`-k<list>`. A partial dev run has no M9, because M9 interpolates lambda*(k) over the whole
+`k_grid`. `--m9-from` takes the partial runs of one (dataset, seed); it refuses unless they are
+partial dev runs with the same config bytes (SHA-256), the same `ev_coldstart/` and `tools/` code
+(git tree IDs, recorded as `code_version.trees`, and dirty flag) as each other and as the M9 job,
+and together cover every k of the `k_grid` exactly once. It then pretrains again and replays
+only M9 for every k, and writes a run (`...-m9`) with M9 rows only and `m9_from` (source run IDs,
+manifest SHA-256 and lambda*) in its manifest. A partial final run keeps M9, since the locked dev
+lambda* covers the whole `k_grid`, and the final repeat guard works per (dataset, seed, k).
+`tools/coldstart_analyze.py` combines the runs as usual and still refuses duplicate (dataset,
+station, k, method, seed) rows. On GPUs the M9 job's pretraining is not bit-identical to the
+partial runs' (GPU kernels are not bit-reproducible); on CPU the split is exact
+(`tests/test_coldstart_split.py`). Run the M9 job on the same GPU type and report it.
+
+`tools/make_job_notebooks.py --k-groups 1,2 4 7 14 28 56` writes one notebook per (dataset, seed
+group, k group) and, for dev, one `_m9` notebook per seed (Colab: upload the k-group zips when
+asked; Kaggle: add the k-group outputs as input). The M9 notebook checks out the code commit of
+its source runs before running.
 
 M11 (Chronos-2) does not depend on the seed: `replay_chronos` uses the median of Chronos-2's
 quantile head (`predict_quantiles`), a direct quantile forecast with no sampling. A run therefore

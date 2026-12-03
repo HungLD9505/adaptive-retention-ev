@@ -56,6 +56,55 @@ def lambda_from_manifests(paths: list[Path]) -> dict:
     }
 
 
+def same_code(a: dict, b: dict) -> bool:
+    """Same ev_coldstart/ and tools/ trees (or commit, for older runs) and the same dirty flag."""
+    return a.get("trees", a["commit"]) == b.get("trees", b["commit"]) and a["dirty"] == b["dirty"]
+
+
+def m9_sources(runs: list[Path], config_sha256: str, k_grid: list[int]) -> dict:
+    """lambda*(k) of one (dataset, seed) from partial dev runs (--k-list) for a later M9 run.
+
+    The runs must share the config bytes and code (same_code), and together cover every k of the
+    k_grid exactly once; each run's lambda records must match its own k list.
+    """
+    manifests = [json.loads((run / "manifest.json").read_text()) for run in runs]
+    lambda_star: dict[int, float] = {}
+    for run, m in zip(runs, manifests):
+        if m.get("role", "dev") != "dev" or not m.get("partial_k") or m.get("m9_from"):
+            raise ValueError(f"{run} is not a partial dev run (--k-list)")
+        if m["config_sha256"] != config_sha256:
+            raise ValueError(f"{run} used another config (sha256 {m['config_sha256']})")
+        if not same_code(m["code_version"], manifests[0]["code_version"]):
+            raise ValueError(f"{run} used other code than {runs[0]}")
+        if len(m["config"]["datasets"]) != 1 or len(m["config"]["seeds"]) != 1:
+            raise ValueError(f"{run} must hold one dataset and one seed")
+        (dataset,), (seed,) = m["config"]["datasets"], m["config"]["seeds"]
+        if (dataset, seed) != (
+            *manifests[0]["config"]["datasets"],
+            *manifests[0]["config"]["seeds"],
+        ):
+            raise ValueError(f"{run} is not the same (dataset, seed) as {runs[0]}")
+        records = {int(r["k"]): float(r["lambda_star"]) for r in m["datasets"][dataset]["lambda"]}
+        ks = m["cli_overrides"]["k_list"]
+        if sorted(records) != sorted(ks):
+            raise ValueError(f"{run} has lambda* for k={sorted(records)}, ran k={ks}")
+        if set(ks) & set(lambda_star):
+            raise ValueError(f"k={sorted(set(ks) & set(lambda_star))} appears in two runs")
+        lambda_star.update(records)
+    if sorted(lambda_star) != sorted(k_grid):
+        raise ValueError(f"runs cover k={sorted(lambda_star)}, the k_grid is {sorted(k_grid)}")
+    return {
+        "dataset": dataset,
+        "seed": seed,
+        "lambda_star": lambda_star,
+        "code_version": manifests[0]["code_version"],
+        "run_ids": [m["run_id"] for m in manifests],
+        "manifest_sha256": {
+            m["run_id"]: sha256_file(r / "manifest.json") for r, m in zip(runs, manifests)
+        },
+    }
+
+
 def cross_dataset_lambda(source: dict, dataset: str, k_grid: list[int]) -> dict[int, float]:
     """M8': lambda*(k) of the one other dataset in source, not re-tuned on this dataset."""
     others = [d for d in source["lambda_star"] if d != dataset]

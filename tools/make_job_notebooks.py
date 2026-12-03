@@ -16,6 +16,12 @@ that coldstart_e2e's repeat guard sees earlier final runs of the same account; t
 runs under its --out root, so jobs on other accounts or Kaggle must be checked for duplicate
 (dataset, seed) when results are combined (tools/coldstart_analyze.py refuses duplicates).
 Existing files are not replaced unless --force is given.
+
+--k-groups 1,2 4 7 splits each job into one notebook per k group (coldstart_e2e --k-list), so a
+job fits a short free GPU session. Dev k-group runs have no M9: one extra "_m9" notebook per
+(dataset, seed group) takes the partial-run zips of that seed (Colab: uploaded by hand; Kaggle:
+attached as input), checks out their commit and runs coldstart_e2e --m9-from. Final k-group runs
+keep M9 (locked lambda*), so final roles get no M9 notebook.
 """
 
 from __future__ import annotations
@@ -37,11 +43,22 @@ class Job:
     role: str = "dev"
     extra_args: str = ""
     platform: str = "colab"
+    ks: tuple[int, ...] = ()  # --k-list of a k-group job; empty runs the whole k_grid
+    m9: bool = False  # replays M9 from the partial runs of its seeds (--m9-from)
 
     @property
     def name(self) -> str:
         seeds = "-".join(str(s) for s in self.seeds)
-        return f"{self.platform}_{Path(self.config).stem}_{self.dataset}_s{seeds}"
+        ks = "_k" + "-".join(str(k) for k in self.ks) if self.ks else ""
+        return f"{self.platform}_{Path(self.config).stem}_{self.dataset}_s{seeds}{ks}" + (
+            "_m9" if self.m9 else ""
+        )
+
+    @property
+    def title(self) -> str:
+        if self.m9:
+            return "M9 from k-group runs"
+        return f"k {', '.join(str(k) for k in self.ks)}" if self.ks else "all k"
 
 
 def _cell(kind: str, text: str) -> dict:
@@ -60,7 +77,42 @@ FINAL_NOTE = (
 
 def _role_args(job: Job, chronos_cache: str) -> str:
     role = f" --role final --chronos-cache {chronos_cache}" if job.role == "final" else ""
-    return role + (f" {job.extra_args}" if job.extra_args else "")
+    ks = f" --k-list {' '.join(str(k) for k in job.ks)}" if job.ks else ""
+    return role + ks + (f" {job.extra_args}" if job.extra_args else "")
+
+
+M9_NOTE = (
+    "M9 job: give it the zips of every k-group run of this (dataset, seed), each exactly once. "
+    "It checks out their code commit, pretrains the same source model and replays only M9; "
+    "coldstart_e2e refuses unless the runs share config and code and cover the k_grid once."
+)
+
+
+def _m9_sources_cell(job: Job, inputs: str, partial: str) -> dict:
+    """Unzip the partial runs, pick those of each seed, check out their commit (one for all)."""
+    return _cell(
+        "code",
+        f"""
+import glob, json, os, subprocess, zipfile
+os.makedirs('{partial}', exist_ok=True)
+for archive in glob.glob('{inputs}/**/*.zip', recursive=True):
+    zipfile.ZipFile(archive).extractall('{partial}/' + os.path.basename(archive)[:-4])
+found = {{}}
+for path in sorted(glob.glob('{partial}/**/manifest.json', recursive=True)
+                   + glob.glob('{inputs}/**/manifest.json', recursive=True)):
+    m = json.load(open(path))
+    if m.get('partial_k') and list(m['config']['datasets']) == ['{job.dataset}']:
+        found.setdefault(m['run_id'], (m['config']['seeds'][0], os.path.dirname(path), m))
+SOURCES = {{s: ' '.join(d for seed, d, _ in found.values() if seed == s) for s in {list(job.seeds)}}}
+for s, dirs in SOURCES.items():
+    print('seed', s, sorted(m['cli_overrides']['k_list'] for seed, _, m in found.values() if seed == s))
+    open(f'{partial}/sources_{{s}}.txt', 'w').write(dirs)
+# coldstart_e2e checks that every source run has the same ev_coldstart/ and tools/ code.
+commit = sorted(m['code_version']['commit'] for seed, _, m in found.values() if seed in SOURCES)[0]
+subprocess.run(f'git fetch -q --depth 1 origin {{commit}} && git checkout -q {{commit}}',
+               shell=True, check=True)
+""",
+    )
 
 
 def _clone_cell(workdir: str, branch: str, extra_pip: str = "") -> dict:
@@ -100,10 +152,12 @@ def notebook(job: Job, branch: str) -> dict:
     seeds = " ".join(str(s) for s in job.seeds)
     final = job.role == "final"
     runs = "{RUNS}" if final else "/content/runs"
+    select = f"--seeds {seeds} --datasets {job.dataset}{_role_args(job, '{OUT}/chronos-cache')}"
+    if job.m9:
+        select = f"--m9-from {{SOURCES[{job.seeds[0]}]}}"
     command = (
         f"!python -m tools.coldstart_e2e --config {job.config} --out {runs} "
-        f"--data-root /content/TFL-EV --device cuda --seeds {seeds} --datasets {job.dataset}"
-        f"{_role_args(job, '{OUT}/chronos-cache')} 2>&1 | tee /content/e2e.log"
+        f"--data-root /content/TFL-EV --device cuda {select} 2>&1 | tee /content/e2e.log"
     )
     drive_cell = """
 import os
@@ -140,10 +194,28 @@ from google.colab import files
 files.download(archive)
 """
     note = f"\n{FINAL_NOTE}" if final else ""
+    upload = []
+    if job.m9:
+        note = f"\n{M9_NOTE} Upload the zips when the upload cell asks."
+        upload = [
+            _cell(
+                "code",
+                """
+import os
+from google.colab import files
+os.makedirs('/content/uploads', exist_ok=True)
+os.chdir('/content/uploads')
+files.upload()  # the k-group run zips of this (dataset, seed)
+os.chdir('/content/TFL-EV')
+""",
+            ),
+            _m9_sources_cell(job, "/content/uploads", "/content/partial"),
+        ]
     cells = [
         _cell(
             "markdown",
-            f"# Cold-start {job.role} job: {job.dataset}, seeds {seeds} (#139, #141)\n"
+            f"# Cold-start {job.role} job: {job.dataset}, seeds {seeds}, {job.title} "
+            "(#139, #141)\n"
             f"Generated by `tools/make_job_notebooks.py` from `{job.config}`; do not edit by hand.\n"
             "Runtime → T4 GPU, then Run all. Allow Drive access when asked. The result zip is "
             f"saved to `MyDrive/TFL-EV-runs/` and downloaded to this computer.{note}",
@@ -152,6 +224,7 @@ files.download(archive)
         _cell("code", drive_cell),
         _clone_cell("/content", branch),
         _data_cell(),
+        *upload,
         _cell("code", command),
         _cell("code", zip_cell),
     ]
@@ -174,14 +247,18 @@ def kaggle_notebook(job: Job, branch: str) -> dict:
     pairs = " ".join(f'"{s} cuda:{i}"' for i, s in enumerate(job.seeds))
     tag = "".join(str(s) for s in job.seeds)
     archive = f"runs_{job.dataset}_{Path(job.config).stem}_s{tag}.zip"
-    role = _role_args(job, f"{work}/chronos-cache")
+    role = f" --seeds $1 --datasets {job.dataset}{_role_args(job, f'{work}/chronos-cache')}"
+    if job.m9:
+        role = f" --m9-from $(cat {work}/partial/sources_$1.txt)"
+    ks = "_k" + "-".join(str(k) for k in job.ks) if job.ks else ""
+    archive = archive[: -len(".zip")] + ks + ("_m9" if job.m9 else "") + ".zip"
     command = f"""
 %%bash
 cd {work}/TFL-EV
 for pair in {pairs}; do
   set -- $pair
   python -m tools.coldstart_e2e --config {job.config} --out {work}/runs \\
-    --data-root {work}/TFL-EV --device $2 --seeds $1 --datasets {job.dataset}{role} \\
+    --data-root {work}/TFL-EV --device $2{role} \\
     > {work}/e2e_seed$1.log 2>&1 &
 done
 wait
@@ -190,17 +267,22 @@ cp {work}/e2e_seed*.log {work}/runs/
 cd {work} && zip -qr {archive} runs && rm -rf {work}/TFL-EV/data
 """
     note = f"\n{FINAL_NOTE}" if job.role == "final" else ""
+    sources = []
+    if job.m9:
+        note = f"\n{M9_NOTE} Add the k-group outputs (zips) under Input."
+        sources = [_m9_sources_cell(job, "/kaggle/input", f"{work}/partial")]
     cells = [
         _cell(
             "markdown",
-            f"# Cold-start {job.role} job on Kaggle: {job.dataset}, seeds {seeds} in parallel "
-            "(#139, #141)\n"
+            f"# Cold-start {job.role} job on Kaggle: {job.dataset}, seeds {seeds} in parallel, "
+            f"{job.title} (#139, #141)\n"
             f"Generated by `tools/make_job_notebooks.py` from `{job.config}`; do not edit by hand.\n"
             f"Accelerator GPU T4 x2, Internet on, Save Version. Output zip in `{work}/`.{note}",
         ),
         _cell("code", "!nvidia-smi --query-gpu=name,memory.total --format=csv"),
         _clone_cell(work, branch, " gdown"),
         _data_cell(),
+        *sources,
         _cell("code", command),
     ]
     return {
@@ -226,9 +308,28 @@ def jobs_for(
     seeds_per_job: int = 1,
     extra_args: str = "",
     platform: str = "colab",
+    k_groups: list[tuple[int, ...]] | None = None,
 ) -> list[Job]:
+    """One job per (dataset, seed group[, k group]); dev k groups add one M9 job per seed group."""
     groups = [tuple(seeds[i : i + seeds_per_job]) for i in range(0, len(seeds), seeds_per_job)]
-    return [Job(config, d, g, role, extra_args, platform) for d in datasets for g in groups]
+    jobs = []
+    for d in datasets:
+        for g in groups:
+            for ks in k_groups or [()]:
+                jobs.append(Job(config, d, g, role, extra_args, platform, ks))
+            if k_groups and role == "dev":  # Colab runs one seed per notebook
+                m9_groups = [(s,) for s in g] if platform == "colab" else [g]
+                jobs += [Job(config, d, m, role, "", platform, m9=True) for m in m9_groups]
+    return jobs
+
+
+def parse_k_groups(groups: list[str], k_grid: list[int]) -> list[tuple[int, ...]]:
+    """ "1,2" "4" ... -> [(1, 2), (4,), ...]; together they must cover k_grid exactly once."""
+    parsed = [tuple(int(k) for k in group.split(",")) for group in groups]
+    flat = [k for group in parsed for k in group]
+    if sorted(flat) != sorted(k_grid):
+        raise ValueError(f"--k-groups {groups} must cover the k_grid {k_grid} exactly once")
+    return parsed
 
 
 def write_notebooks(jobs: list[Job], out_dir: Path, branch: str, force: bool = False) -> list[Path]:
@@ -254,6 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gpus", type=int, default=2, help="Kaggle: GPUs, one seed per GPU")
     parser.add_argument("--seeds-per-job", type=int, help="Default 1 on Colab, --gpus on Kaggle")
     parser.add_argument("--extra-args", default="", help="Appended to the coldstart_e2e command")
+    parser.add_argument(
+        "--k-groups", nargs="+", help="One job per k group, e.g. 1,2 4 7 (cover the k_grid once)"
+    )
     parser.add_argument("--branch", required=True, help="Branch the notebook clones")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--force", action="store_true")
@@ -262,8 +366,22 @@ def main(argv: list[str] | None = None) -> int:
     per_job = args.seeds_per_job or (args.gpus if kaggle else 1)
     if kaggle and per_job > args.gpus:
         parser.error(f"--seeds-per-job {per_job} exceeds --gpus {args.gpus} on Kaggle")
+    k_groups = None
+    if args.k_groups:
+        try:
+            k_grid = json.loads(Path(args.config).read_text())["k_grid"]
+            k_groups = parse_k_groups(args.k_groups, k_grid)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     jobs = jobs_for(
-        args.config, args.datasets, args.seeds, args.role, per_job, args.extra_args, args.platform
+        args.config,
+        args.datasets,
+        args.seeds,
+        args.role,
+        per_job,
+        args.extra_args,
+        args.platform,
+        k_groups,
     )
     try:
         paths = write_notebooks(jobs, Path(args.out_dir), args.branch, args.force)

@@ -41,18 +41,27 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def refuse_repeat_final(out: Path, config_sha256: str, cfg: dict) -> None:
-    """The final run happens once: refuse a (dataset, seed) already in a final run under out.
+def refuse_repeat_final(
+    out: Path, config_sha256: str, cfg: dict, k_list: list[int] | None = None
+) -> None:
+    """The final run happens once: refuse a (dataset, seed, k) already in a final run under out.
 
-    Only run directories under the same --out root are visible; jobs split across machines must
-    use one shared root (for example the Drive folder) or be checked when results are combined.
+    k_list is this job's --k-list (default: the whole k_grid); a partial final run (its
+    cli_overrides.k_list) only claims its own k. Only run directories under the same --out root
+    are visible; jobs split across machines must use one shared root (for example the Drive
+    folder) or be checked when results are combined.
     """
-    wanted = {(d, s) for d in cfg["datasets"] for s in cfg["seeds"]}
+
+    def cells(datasets, seeds, ks) -> set:
+        return {(d, s, int(k)) for d in datasets for s in seeds for k in ks}
+
+    wanted = cells(cfg["datasets"], cfg["seeds"], k_list or cfg["k_grid"])
     for manifest_path in sorted(out.glob("final-*/manifest.json")):
         done = json.loads(manifest_path.read_text())
         if done.get("config_sha256") != config_sha256:
             continue
-        ran = {(d, s) for d in done["config"]["datasets"] for s in done["config"]["seeds"]}
+        ks = done.get("cli_overrides", {}).get("k_list") or done["config"]["k_grid"]
+        ran = cells(done["config"]["datasets"], done["config"]["seeds"], ks)
         if wanted & ran:
             raise LockError(f"final already ran {sorted(wanted & ran)} in {manifest_path.parent}")
 

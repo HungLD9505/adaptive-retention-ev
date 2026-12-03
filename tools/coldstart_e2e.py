@@ -22,6 +22,10 @@ Lambda selection uses the fixed "lambda_grid" unless the config has "lambda_sear
 "bracket" (#139 eq. 9-11, 13): {"mode": "bracket", "start": [-4, 2], "max_extra_decades": 2,
 "points_per_decade": 4}. --lambda-from <manifest.json> adds row M8prime with the other dataset's
 lambda*(k) from that run, not re-tuned here.
+
+Split jobs (same semantics, shorter runs): --k-list runs only these k of the k_grid ("partial_k"
+in the manifest). A partial dev run has no M9; --m9-from <partial run dirs> later replays only M9
+for one (dataset, seed) from their lambda*(k). A partial final run keeps M9 (locked lambda*).
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ from tools.coldstart_inputs import (  # noqa: F401 (re-exported for callers)
     cross_dataset_lambda,
     dataset_settings,
     lambda_from_manifests,
+    m9_sources,
+    same_code,
     sha256_file,
 )
 
@@ -65,6 +71,8 @@ def code_version() -> dict:
     return {
         "commit": git("rev-parse", "HEAD"),
         "dirty": bool(git("status", "--porcelain", "--", "ev_coldstart", "tools")),
+        # Code identity independent of unrelated commits (docs, notebooks): checked by --m9-from.
+        "trees": {d: git("rev-parse", f"HEAD:{d}") for d in ("ev_coldstart", "tools")},
     }
 
 
@@ -203,6 +211,18 @@ def m10_reference(
     }
 
 
+def m9_schedule(
+    k_grid: list[int], lam_star: dict[int, float]
+) -> tuple[tuple[float, float], ...] | None:
+    """M9's (log k, log lambda*(k)) points, or None unless lambda* covers the whole k_grid.
+
+    A partial dev run (--k-list) knows lambda* for its own k only; --m9-from adds M9 later.
+    """
+    if set(lam_star) != set(k_grid):
+        return None
+    return tuple((float(np.log(k)), float(np.log(lam_star[k]))) for k in sorted(lam_star))
+
+
 def own_row_settings(resolved: dict) -> R.TrainSettings | None:
     """M3's own tuned settings (#139 rule 4), or None when it shares the source-row "train"."""
     unknown = set(resolved["row_train"]) - {"M3"}
@@ -253,11 +273,16 @@ def run_dataset(
     cross_lambda: dict[int, float] | None = None,
     final_lambda: dict[int, float] | None = None,
     chronos_cache: Path | None = None,
+    k_list: list[int] | None = None,
+    m9_lambda: dict[int, float] | None = None,
 ) -> dict:
     """final_lambda (locked dev lambda*(k)) switches to the final role: all final stations.
 
     M11 (Chronos-2, seed-independent) is forecast once per k, with the first seed; chronos_cache
     lets separate jobs share those forecasts (tools/coldstart_chronos_cache.py).
+
+    k_list runs stage one for these k only; a partial dev run then has no M9 (it needs lambda*
+    for the whole k_grid). m9_lambda (one seed's lambda*(k) from partial runs) replays only M9.
     """
     spec = cfg["datasets"][dataset]
     search = None if final_lambda is not None else cfg.get("lambda_search")
@@ -306,7 +331,7 @@ def run_dataset(
         pretrain_log[seed] = losses
         stage_one: dict[int, dict[str, np.ndarray]] = {}
         lam_star: dict[int, float] = {}
-        for k in cfg["k_grid"]:
+        for k in [] if m9_lambda is not None else k_list or cfg["k_grid"]:
             series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
             preds = R.replay_naive(ev.values, t0, k, eval_days)
             if chronos is not None and seed == cfg["seeds"][0]:
@@ -402,23 +427,29 @@ def run_dataset(
                     "lambda_best": best,
                 }
             )
-        schedule = tuple((float(np.log(k)), float(np.log(lam_star[k]))) for k in sorted(lam_star))
-        for k in cfg["k_grid"]:
-            series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
-            m9 = R.replay_neural(
-                [R.Variant("M9", "source", schedule=schedule)],
-                series,
-                cal,
-                scale,
-                k,
-                eval_days,
-                source,
-                settings,
-                seed,
-                device,
-            )
-            stage_one[k]["M9"] = E.station_mae(m9["M9"], ev.values, mask, t0)
-            for name, mae in stage_one[k].items():
+        if m9_lambda is not None:
+            lam_star = m9_lambda
+        elif final_lambda is not None:
+            lam_star = {k: final_lambda[k] for k in cfg["k_grid"]}
+        schedule = m9_schedule(cfg["k_grid"], lam_star)
+        for k in k_list or cfg["k_grid"]:
+            maes = stage_one.setdefault(k, {})
+            if schedule is not None:
+                series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
+                m9 = R.replay_neural(
+                    [R.Variant("M9", "source", schedule=schedule)],
+                    series,
+                    cal,
+                    scale,
+                    k,
+                    eval_days,
+                    source,
+                    settings,
+                    seed,
+                    device,
+                )
+                maes["M9"] = E.station_mae(m9["M9"], ev.values, mask, t0)
+            for name, mae in maes.items():
                 for i, key in enumerate(ev.keys):
                     rows.append(
                         {
@@ -447,6 +478,8 @@ def summarise(rows: list[dict]) -> list[dict]:
     import pandas as pd
 
     frame = pd.DataFrame(rows)
+    if "M1" not in set(frame.get("method", [])):  # an M9-only run has no baseline rows
+        return []
     station = frame.groupby(["dataset", "k", "method", "station"], as_index=False)["mae"].mean()
     base = station[station.method == "M1"][["dataset", "k", "station", "mae"]].rename(
         columns={"mae": "m1"}
@@ -467,7 +500,9 @@ def summarise(rows: list[dict]) -> list[dict]:
     return out
 
 
-def acceptance_scope(role: str, cfg: dict) -> str:
+def acceptance_scope(role: str, cfg: dict, m9_from: dict | None = None) -> str:
+    if m9_from:
+        return f"Row M9 only, from lambda*(k) of partial dev runs {', '.join(m9_from['run_ids'])}."
     if role == "final":
         return (
             "Single final run on all final stations with a locked config and analysis plan; "
@@ -506,7 +541,15 @@ def main(argv: list[str] | None = None) -> int:
         default="dev",
         help="final: locked config only, all final stations, adds the M10 oracle reference",
     )
+    parser.add_argument("--k-list", type=int, nargs="+", help="Run only these k (recorded)")
+    parser.add_argument(
+        "--m9-from", nargs="+", help="Partial dev run dirs of one (dataset, seed): replay only M9"
+    )
     args = parser.parse_args(argv)
+    if args.m9_from and (args.k_list or args.seeds or args.datasets or args.lambda_from):
+        parser.error("--m9-from takes dataset, seed and k from its source runs")
+    if args.m9_from and args.role == "final":
+        parser.error("partial final runs already include M9; --m9-from is for dev runs")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     lock = None
@@ -519,7 +562,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: final run not allowed: {error}")
             return 1
     cfg = json.loads(Path(args.config).read_text())
-    overrides = {}
+    config_sha256 = hashlib.sha256(Path(args.config).read_bytes()).hexdigest()
+    overrides: dict = {}
+    if args.k_list:
+        if not set(args.k_list) <= set(cfg["k_grid"]) or len(set(args.k_list)) < len(args.k_list):
+            parser.error(f"--k-list must list distinct k of the k_grid {cfg['k_grid']}")
+        overrides["k_list"] = sorted(args.k_list)
+    m9_from = None
+    if args.m9_from:
+        try:
+            m9_from = m9_sources([Path(p) for p in args.m9_from], config_sha256, cfg["k_grid"])
+        except ValueError as error:
+            print(f"refused: {error}")
+            return 1
+        if not same_code(m9_from["code_version"], code_version()):
+            print(f"refused: M9 must use the source runs' code {m9_from['code_version']}")
+            return 1
+        args.seeds, args.datasets = [m9_from["seed"]], [m9_from["dataset"]]
+        overrides["m9_from"] = m9_from["run_ids"]
     if args.seeds:
         if lock and not set(args.seeds) <= set(cfg["seeds"]):
             parser.error(f"--seeds must be a subset of the locked seeds {cfg['seeds']}")
@@ -544,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda_from["used"] = cross_lambda
     if lock:
         try:
-            L.refuse_repeat_final(Path(args.out), lock["config_sha256"], cfg)
+            L.refuse_repeat_final(Path(args.out), lock["config_sha256"], cfg, args.k_list)
         except L.LockError as error:
             print(f"refused: {error}")
             return 1
@@ -553,12 +613,16 @@ def main(argv: list[str] | None = None) -> int:
     seeds = "-".join(str(x) for x in cfg["seeds"])
     prefix = "final" if lock else "coldstart"
     run_id = f"{prefix}-{stamp}-{version['commit'][:7]}-s{seeds}"
+    if args.k_list:
+        run_id += "-k" + "-".join(str(k) for k in overrides["k_list"])
+    if m9_from:
+        run_id += "-m9"
     run_dir = Path(args.out) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     started = time.time()
 
     chronos = None
-    if not args.no_chronos and cfg.get("chronos"):
+    if not args.no_chronos and cfg.get("chronos") and not m9_from:
         from chronos import Chronos2Pipeline
 
         chronos = Chronos2Pipeline.from_pretrained(cfg["chronos"]["model"], device_map=args.device)
@@ -576,6 +640,8 @@ def main(argv: list[str] | None = None) -> int:
             cross_lambda[d],
             final_lambda[d],
             Path(args.chronos_cache) if args.chronos_cache else None,
+            overrides.get("k_list"),
+            m9_from["lambda_star"] if m9_from else None,
         )
         for d in cfg["datasets"]
     }
@@ -589,13 +655,15 @@ def main(argv: list[str] | None = None) -> int:
         "run_id": run_id,
         "issue": [139, 141],
         "role": args.role,
-        "acceptance_scope": acceptance_scope(args.role, cfg),
+        "acceptance_scope": acceptance_scope(args.role, cfg, m9_from),
+        "partial_k": bool(args.k_list),
+        "m9_from": m9_from,
         "lock": lock,
         "config": cfg,
         "cli_overrides": overrides,
         "lambda_from": lambda_from,
         "chronos_cache": args.chronos_cache,
-        "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
+        "config_sha256": config_sha256,
         "code_version": version,
         "runtime": {
             "python": sys.version,
@@ -623,12 +691,13 @@ def main(argv: list[str] | None = None) -> int:
         },
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
-    print(
-        pd.DataFrame(summary)
-        .pivot_table(index=["dataset", "k"], columns="method", values="gm_rel_mae")
-        .round(3)
-        .to_string()
-    )
+    if summary:
+        print(
+            pd.DataFrame(summary)
+            .pivot_table(index=["dataset", "k"], columns="method", values="gm_rel_mae")
+            .round(3)
+            .to_string()
+        )
     print(f"run directory: {run_dir}")
     return 0
 
