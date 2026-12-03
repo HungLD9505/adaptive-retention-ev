@@ -83,7 +83,10 @@ used to repair it.
 - Features from the first $k$ days only: mean, CV, share of zero hours, correlation of the mean
   daily profile with the source mean profile.
 - Spearman ρ per feature (at least 10 stations), Holm across features; top vs bottom tertile
-  compared with the Wilcoxon rank-sum (Mann-Whitney) test; cross-dataset sign agreement.
+  compared with the Wilcoxon rank-sum (Mann-Whitney) test. Cross-dataset check: a feature
+  Holm-significant on dev of dataset A replicates when its final Spearman on dataset B has the
+  same sign (`coldstart_analyze --rq3-dev <dev rq3.csv>` on the final runs writes
+  `rq3_replication.csv`); the same-sign column inside one analysis is descriptive only.
 
 ## Decisions that must be settled on dev before locking
 

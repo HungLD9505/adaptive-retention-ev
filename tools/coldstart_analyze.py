@@ -283,6 +283,23 @@ def rq3(station: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
+def rq3_replication(final: pd.DataFrame, dev: pd.DataFrame, alpha: float = 0.05) -> pd.DataFrame:
+    """Cross-dataset RQ3 check (#139 Section 9): a feature that is Holm-significant on dev of
+    dataset A replicates when its final Spearman on the other dataset B has the same sign.
+
+    dev and final are rq3 tables from separate analyses (dev runs, final runs)."""
+    keys = ["k", "gain", "feature"]
+    sig = dev[dev["p_holm"] < alpha][["dataset", *keys, "spearman"]]
+    sig = sig.rename(columns={"dataset": "dev_dataset", "spearman": "dev_spearman"})
+    other = final[["dataset", *keys, "spearman", "p_holm"]].rename(
+        columns={"dataset": "final_dataset", "spearman": "final_spearman", "p_holm": "final_p_holm"}
+    )
+    pairs = sig.merge(other, on=keys)
+    pairs = pairs[pairs["dev_dataset"] != pairs["final_dataset"]].copy()
+    pairs["replicated"] = np.sign(pairs["dev_spearman"]) == np.sign(pairs["final_spearman"])
+    return pairs.reset_index(drop=True)
+
+
 def md(table: pd.DataFrame, index: bool = False) -> str:
     """Plain fixed-width table in a code block (no tabulate dependency)."""
     if table.empty:
@@ -367,6 +384,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", required=True, nargs="+", help="One or more run directories")
     parser.add_argument("--out", help="Output folder (required with several runs)")
     parser.add_argument("--data-root", default=str(ROOT))
+    parser.add_argument(
+        "--rq3-dev",
+        help="rq3.csv of the dev analysis; with final runs, writes rq3_replication.csv",
+    )
     args = parser.parse_args(argv)
     runs = [Path(r) for r in args.run]
     if len(runs) > 1 and not args.out:
@@ -392,6 +413,10 @@ def main(argv: list[str] | None = None) -> int:
         "rq3": rq3_table,
     }.items():
         table.to_csv(out / f"{name}.csv", index=False)
+    if args.rq3_dev:
+        rq3_replication(rq3_table, pd.read_csv(args.rq3_dev)).to_csv(
+            out / "rq3_replication.csv", index=False
+        )
     report(out, manifest, main_t, con, gate, curve, rq3_table)
     print(
         main_t.pivot_table(index=["dataset", "k"], columns="method", values="rel")

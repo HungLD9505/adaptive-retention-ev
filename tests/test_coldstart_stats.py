@@ -104,3 +104,72 @@ class SignAndSymmetryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rq3ReplicationTests(unittest.TestCase):
+    def test_dev_significant_feature_replicates_on_other_dataset(self) -> None:
+        import pandas as pd
+
+        from tools.coldstart_analyze import rq3_replication
+
+        dev = pd.DataFrame(
+            [
+                {
+                    "dataset": "urbanev",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "cv",
+                    "spearman": 0.4,
+                    "p_holm": 0.01,
+                },
+                {
+                    "dataset": "urbanev",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "mean",
+                    "spearman": 0.3,
+                    "p_holm": 0.20,
+                },
+                {
+                    "dataset": "charged",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "cv",
+                    "spearman": -0.5,
+                    "p_holm": 0.001,
+                },
+            ]
+        )
+        final = pd.DataFrame(
+            [
+                {
+                    "dataset": "charged",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "cv",
+                    "spearman": 0.2,
+                    "p_holm": 0.3,
+                },
+                {
+                    "dataset": "urbanev",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "cv",
+                    "spearman": 0.1,
+                    "p_holm": 0.5,
+                },
+                {
+                    "dataset": "charged",
+                    "k": 7,
+                    "gain": "ell_TL",
+                    "feature": "mean",
+                    "spearman": 0.2,
+                    "p_holm": 0.3,
+                },
+            ]
+        )
+        table = rq3_replication(final, dev)
+        self.assertEqual(len(table), 2)  # mean is not dev-significant; same dataset never pairs
+        by_dev = table.set_index("dev_dataset")
+        self.assertTrue(bool(by_dev.loc["urbanev", "replicated"]))  # +0.4 dev, +0.2 final B
+        self.assertFalse(bool(by_dev.loc["charged", "replicated"]))  # -0.5 dev, +0.1 final B
