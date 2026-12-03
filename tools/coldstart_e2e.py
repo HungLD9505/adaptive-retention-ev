@@ -240,10 +240,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-root", default=str(ROOT))
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--no-chronos", action="store_true")
+    parser.add_argument("--seeds", type=int, nargs="+", help="Override config seeds (recorded)")
+    parser.add_argument("--datasets", nargs="+", help="Run only these datasets (recorded)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     cfg = json.loads(Path(args.config).read_text())
+    overrides = {}
+    if args.seeds:
+        cfg["seeds"] = overrides["seeds"] = args.seeds
+    if args.datasets:
+        cfg["datasets"] = {d: cfg["datasets"][d] for d in args.datasets}
+        overrides["datasets"] = args.datasets
     version = code_version()
     run_id = f"coldstart-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{version['commit'][:7]}"
     run_dir = Path(args.out) / run_id
@@ -273,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         "issue": [139, 141],
         "acceptance_scope": "Dev-subset end-to-end run with provisional (untuned) training settings; not a final result.",
         "config": cfg,
+        "cli_overrides": overrides,
         "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
         "code_version": version,
         "runtime": {
