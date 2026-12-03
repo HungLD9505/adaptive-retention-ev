@@ -1,9 +1,19 @@
-"""End-to-end cold-start study run on dev stations (#139, #141).
+"""End-to-end cold-start study run on dev stations, or the single locked final run (#139, #141).
 
 Usage: python -m tools.coldstart_e2e --config configs/coldstart/e2e-dev-v1.json --out <runs root>
 
 Writes a new run directory (never overwrites) with the manifest, cohort counts, station-level
-MAE for every method row, lambda selection and summary tables. Final stations are never scored.
+MAE for every method row, lambda selection and summary tables. In the default dev role only dev
+stations are scored (the first "dev_subset" by a salted hash, capped at the dev pool).
+
+Training settings: the global "train" is overlaid by datasets.<name>.train from the "train_from"
+tuned-settings file (tools/coldstart_select_settings.py), then by an inline datasets.<name>.train;
+"pretrain" merges the same way. The resolved settings are recorded per dataset.
+
+--role final refuses to run unless the config is locked and matches its lock file
+(tools/coldstart_lock.py). It scores all final stations and never dev ones, uses the locked dev
+lambda*(k) for M8, M9 and M8prime, adds the oracle reference row M10 (never used to choose
+anything) and writes run IDs prefixed "final-".
 
 Lambda selection uses the fixed "lambda_grid" unless the config has "lambda_search" with mode
 "bracket" (#139 eq. 9-11, 13): {"mode": "bracket", "start": [-4, 2], "max_extra_decades": 2,
@@ -30,17 +40,16 @@ import numpy as np
 from ev_coldstart import data as D
 from ev_coldstart import evaluate as E
 from ev_coldstart import replay as R
+from tools import coldstart_lock as L
+from tools.coldstart_inputs import (  # noqa: F401 (re-exported for callers)
+    cross_dataset_lambda,
+    dataset_settings,
+    lambda_from_manifests,
+    sha256_file,
+)
 
 LOGGER = logging.getLogger("coldstart")
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 22), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def code_version() -> dict:
@@ -84,8 +93,9 @@ def source_inputs(
 
 
 def cohort(
-    panel: D.Panel, salt: str, forced: set[str], dev_subset: int
+    panel: D.Panel, salt: str, forced: set[str], dev_subset: int, role: str = "dev"
 ) -> tuple[dict, np.ndarray, np.ndarray]:
+    """Counts, source mask and the scored mask: a hashed dev subset (dev) or all final stations."""
     reasons = D.exclusion_reasons(panel)
     p95_zero = D.p95_is_zero_before_t0(panel)
     roles = D.assign_roles(panel.keys, salt, forced)
@@ -101,11 +111,21 @@ def cohort(
             r: int(((roles == r) & keep & in_city).sum()) for r in ("source", "dev", "final")
         }
         counts["p95_zero_before_t0_among_kept"][city] = int((p95_zero & keep & in_city).sum())
+    if role == "final":
+        scored = keep & (roles == "final")
+        counts["scored_role"] = "final"
+        counts["final_scored"] = int(scored.sum())
+        return counts, keep & (roles == "source"), scored
+    if role != "dev":
+        raise ValueError(f"unknown role {role!r}")
     dev = np.flatnonzero(keep & (roles == "dev"))
     order = sorted(dev, key=lambda i: D.unit_hash(panel.keys[i], salt + "|dev-subset"))
     subset = np.zeros(len(roles), dtype=bool)
     subset[order[:dev_subset]] = True
-    counts["dev_subset"] = int(subset.sum())
+    counts["scored_role"] = "dev"
+    counts["dev_pool"] = len(dev)
+    counts["dev_subset_requested"] = int(dev_subset)
+    counts["dev_subset"] = int(subset.sum())  # capped at the dev pool
     return counts, keep & (roles == "source"), subset
 
 
@@ -157,33 +177,26 @@ def select_by_bracket(
     }
 
 
-def lambda_from_manifest(path: Path) -> dict:
-    """lambda*(k) per dataset from another run's manifest, geometric median over its seeds."""
-    manifest = json.loads(path.read_text())
-    table: dict[str, dict[int, float]] = {}
-    for dataset, result in manifest["datasets"].items():
-        by_k: dict[int, list[float]] = {}
-        for record in result["lambda"]:
-            by_k.setdefault(int(record["k"]), []).append(float(record["lambda_star"]))
-        table[dataset] = {k: float(np.exp(np.median(np.log(v)))) for k, v in by_k.items()}
+def m10_reference(
+    cfg: dict, dataset: str, seed: int, k: int, maes: dict[str, np.ndarray], lam_star: float
+) -> dict:
+    """Add the oracle row M10 to maes (final only) and return its lambda record.
+
+    M10 is the evaluated candidate (final lambda_grid plus the locked dev lambda*, i.e. M8) with
+    the lowest final mean log relative MAE for this (seed, k): a declared ceiling, never a choice.
+    """
+    candidates = [l2sp_name(lam) for lam in cfg["lambda_grid"]] + ["M8"]
+    best, scores = E.oracle_choice({n: maes[n] for n in candidates}, maes["M1"])
+    maes["M10"] = maes[best]
     return {
-        "path": str(path),
-        "sha256": sha256_file(path),
-        "run_id": manifest.get("run_id"),
-        "lambda_star": table,
+        "dataset": dataset,
+        "seed": seed,
+        "k": k,
+        "lambda_star": lam_star,
+        "lambda_star_source": "dev, locked in the final config",
+        "m10_reference_row": best,
+        "m10_mean_log_rel": scores,
     }
-
-
-def cross_dataset_lambda(source: dict, dataset: str, k_grid: list[int]) -> dict[int, float]:
-    """M8': lambda*(k) of the one other dataset in source, not re-tuned on this dataset."""
-    others = [d for d in source["lambda_star"] if d != dataset]
-    if len(others) != 1:
-        raise ValueError(f"--lambda-from needs exactly one dataset other than {dataset}: {others}")
-    table = source["lambda_star"][others[0]]
-    missing = [k for k in k_grid if k not in table]
-    if missing:
-        raise ValueError(f"--lambda-from has no lambda* for k={missing} of {others[0]}")
-    return {k: table[k] for k in k_grid}
 
 
 def run_dataset(
@@ -194,21 +207,30 @@ def run_dataset(
     device: str,
     chronos,
     cross_lambda: dict[int, float] | None = None,
+    final_lambda: dict[int, float] | None = None,
 ) -> dict:
+    """final_lambda (locked dev lambda*(k)) switches to the final role: all final stations."""
     spec = cfg["datasets"][dataset]
-    search = cfg.get("lambda_search")
+    search = None if final_lambda is not None else cfg.get("lambda_search")
     if search is not None and search.get("mode") != "bracket":
         raise ValueError(f"unknown lambda_search mode: {search.get('mode')}")
     panel, input_hashes = load_panel(dataset, spec["files"], data_root)
-    forced = set(json.loads((ROOT / cfg["forced_source_file"]).read_text())["stations"])
-    counts, source_mask, eval_mask = cohort(panel, cfg["salt"], forced, cfg["dev_subset"])
+    forced = set(json.loads(L.resolve(cfg["forced_source_file"]).read_text())["stations"])
+    role = "dev" if final_lambda is None else "final"
+    counts, source_mask, eval_mask = cohort(
+        panel, cfg["salt"], forced, cfg.get("dev_subset", 0), role
+    )
     LOGGER.info("%s cohort %s", dataset, json.dumps(counts))
     days = D.DATASETS[dataset]["days"]
     t0 = panel.t0_index
     eval_days = days - t0
     calendars = city_calendars(panel, days).reshape(len(panel.keys), days * D.HOURS, -1)
     flat = panel.values.reshape(len(panel.keys), -1)
-    settings = R.TrainSettings(**cfg["train"])
+    resolved = dataset_settings(cfg, dataset)
+    settings = R.TrainSettings(**resolved["train"])
+    pretrain = resolved["pretrain"]
+    # Tuning pretrains with its base lr (tools/coldstart_tune.py); "pretrain.lr" reproduces that.
+    pre_settings = R.TrainSettings(**{**resolved["train"], "lr": pretrain.get("lr", settings.lr)})
 
     src_series, src_cal = source_inputs(flat, calendars, source_mask, t0)
 
@@ -223,9 +245,9 @@ def run_dataset(
         source, losses = R.pretrain_source(
             src_series,
             src_cal,
-            settings,
-            cfg["pretrain"]["steps"],
-            cfg["pretrain"]["batch"],
+            pre_settings,
+            pretrain["steps"],
+            pretrain["batch"],
             seed,
             device,
         )
@@ -244,6 +266,8 @@ def run_dataset(
             variants = [R.Variant("M5", "source", trains=False), R.Variant("M7", "source", 0.0)]
             if search is None:
                 variants += [R.Variant(l2sp_name(lam), "source", lam) for lam in cfg["lambda_grid"]]
+            if final_lambda is not None:
+                variants.append(R.Variant("M8", "source", final_lambda[k]))
             if k >= 2:
                 variants.append(R.Variant("M3", "random", 0.0))
             if cross_lambda is not None:
@@ -281,7 +305,10 @@ def run_dataset(
 
             replay(variants)
             stage_one[k] = maes
-            if search is not None:
+            if final_lambda is not None:
+                lam_star[k] = final_lambda[k]
+                lambda_table.append(m10_reference(cfg, dataset, seed, k, maes, final_lambda[k]))
+            elif search is not None:
                 record = select_by_bracket(search, maes, retention, replay)
                 lam_star[k] = record["lambda_star"]
                 maes["M8"] = maes[l2sp_name(lam_star[k])]
@@ -335,6 +362,7 @@ def run_dataset(
 
     return {
         "counts": counts,
+        "settings": resolved,
         "input_sha256": input_hashes,
         "rows": rows,
         "lambda": lambda_table,
@@ -366,6 +394,20 @@ def summarise(rows: list[dict]) -> list[dict]:
     return out
 
 
+def acceptance_scope(role: str, cfg: dict) -> str:
+    if role == "final":
+        return (
+            "Single final run on all final stations with a locked config and analysis plan; "
+            "M10 is an oracle reference ceiling, not a method."
+        )
+    settings = (
+        f"tuned settings from {cfg['train_from']}"
+        if cfg.get("train_from")
+        else ("provisional (untuned) training settings")
+    )
+    return f"Dev end-to-end run with {settings}; dev stations only, not a final result."
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
@@ -379,29 +421,62 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--datasets", nargs="+", help="Run only these datasets (recorded)")
     parser.add_argument(
         "--lambda-from",
-        help="manifest.json of another dataset's dev run; adds row M8prime with its lambda*(k)",
+        nargs="+",
+        help="manifest.json of the other dataset's dev runs (seeds pooled); adds row M8prime",
+    )
+    parser.add_argument(
+        "--role",
+        choices=("dev", "final"),
+        default="dev",
+        help="final: locked config only, all final stations, adds the M10 oracle reference",
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
+    lock = None
+    if args.role == "final":
+        if args.lambda_from or args.no_chronos:
+            parser.error("--role final takes lambda* from the locked config and needs Chronos")
+        try:
+            lock = L.verify_lock(Path(args.config))
+        except L.LockError as error:
+            print(f"refused: final run not allowed: {error}")
+            return 1
     cfg = json.loads(Path(args.config).read_text())
     overrides = {}
     if args.seeds:
+        if lock and not set(args.seeds) <= set(cfg["seeds"]):
+            parser.error(f"--seeds must be a subset of the locked seeds {cfg['seeds']}")
         cfg["seeds"] = overrides["seeds"] = args.seeds
     if args.datasets:
         cfg["datasets"] = {d: cfg["datasets"][d] for d in args.datasets}
         overrides["datasets"] = args.datasets
     lambda_from, cross_lambda = None, {d: None for d in cfg["datasets"]}
-    if args.lambda_from:
-        lambda_from = lambda_from_manifest(Path(args.lambda_from))
+    final_lambda = {d: None for d in cfg["datasets"]}
+    if lock:
+        table = cfg["dev_lambda_star"]["lambda_star"]
+        lambda_from = {
+            "lambda_star": {d: {int(k): v for k, v in t.items()} for d, t in table.items()}
+        }
+        final_lambda = {d: lambda_from["lambda_star"][d] for d in cfg["datasets"]}
+    elif args.lambda_from:
+        lambda_from = lambda_from_manifests([Path(p) for p in args.lambda_from])
+    if lambda_from:
         cross_lambda = {
             d: cross_dataset_lambda(lambda_from, d, cfg["k_grid"]) for d in cfg["datasets"]
         }
         lambda_from["used"] = cross_lambda
+    if lock:
+        try:
+            L.refuse_repeat_final(Path(args.out), lock["config_sha256"], cfg)
+        except L.LockError as error:
+            print(f"refused: {error}")
+            return 1
     version = code_version()
     stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     seeds = "-".join(str(x) for x in cfg["seeds"])
-    run_id = f"coldstart-{stamp}-{version['commit'][:7]}-s{seeds}"
+    prefix = "final" if lock else "coldstart"
+    run_id = f"{prefix}-{stamp}-{version['commit'][:7]}-s{seeds}"
     run_dir = Path(args.out) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     started = time.time()
@@ -415,7 +490,16 @@ def main(argv: list[str] | None = None) -> int:
     import torch
 
     results = {
-        d: run_dataset(cfg, d, run_dir, Path(args.data_root), args.device, chronos, cross_lambda[d])
+        d: run_dataset(
+            cfg,
+            d,
+            run_dir,
+            Path(args.data_root),
+            args.device,
+            chronos,
+            cross_lambda[d],
+            final_lambda[d],
+        )
         for d in cfg["datasets"]
     }
     rows = [r for res in results.values() for r in res["rows"]]
@@ -427,7 +511,9 @@ def main(argv: list[str] | None = None) -> int:
     manifest = {
         "run_id": run_id,
         "issue": [139, 141],
-        "acceptance_scope": "Dev-subset end-to-end run with provisional (untuned) training settings; not a final result.",
+        "role": args.role,
+        "acceptance_scope": acceptance_scope(args.role, cfg),
+        "lock": lock,
         "config": cfg,
         "cli_overrides": overrides,
         "lambda_from": lambda_from,
@@ -444,7 +530,9 @@ def main(argv: list[str] | None = None) -> int:
             "seconds": round(time.time() - started, 1),
         },
         "datasets": {
-            d: {k: res[k] for k in ("counts", "input_sha256", "lambda", "pretrain_loss")}
+            d: {
+                k: res[k] for k in ("counts", "settings", "input_sha256", "lambda", "pretrain_loss")
+            }
             for d, res in results.items()
         },
     }

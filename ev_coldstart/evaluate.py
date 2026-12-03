@@ -119,3 +119,12 @@ def log_grid(j_lo: float, j_hi: float, points_per_decade: int) -> list[float]:
     first, last = sorted((j_lo, j_hi))
     steps = int(round((last - first) * points_per_decade))
     return [round(first + i / points_per_decade, 9) for i in range(steps + 1)]
+
+
+def oracle_choice(maes: dict[str, np.ndarray], m1: np.ndarray) -> tuple[str, dict[str, float]]:
+    """M10 reference: the candidate row with the lowest mean per-station log(MAE / MAE_M1).
+
+    Used only on final as a declared ceiling (#139 §5, M10); it never selects a setting.
+    """
+    scores = {name: float(np.mean(np.log(mae / m1))) for name, mae in maes.items()}
+    return min(scores, key=lambda name: scores[name]), scores
