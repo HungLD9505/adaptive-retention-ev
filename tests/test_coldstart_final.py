@@ -131,6 +131,75 @@ class LockTests(unittest.TestCase):
         self.assertTrue(L.final_config_problems(cfg))
 
 
+def dev_manifest(path: Path, run_id: str, records: dict[str, list[tuple]]) -> Path:
+    """A dev manifest with bracket records (seed, k, j_lo, j_hi, lambda_star) per dataset."""
+    keys = ("seed", "k", "j_lo", "j_hi", "lambda_star")
+    datasets = {d: {"lambda": [dict(zip(keys, r)) for r in rs]} for d, rs in records.items()}
+    path.write_text(json.dumps({"run_id": run_id, "role": "dev", "datasets": datasets}))
+    return path
+
+
+class ProposeGridTests(unittest.TestCase):
+    def test_grid_spans_dev_brackets_and_covers_lambda_star(self) -> None:
+        from tools import coldstart_e2e
+        from tools import coldstart_lock as L
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            urban = dev_manifest(
+                root / "u.json",
+                "dev-u",
+                {"urbanev": [(0, 2, -2, 1, 0.1), (1, 2, -3, 0, 10**-0.5), (0, 7, 1, -1, 1.0)]},
+            )
+            charged = dev_manifest(root / "c.json", "dev-c", {"charged": [(0, 2, 2, 3, 10**5.25)]})
+            proposal = L.propose_lambda_grid([urban, charged])
+            # urbanev -3..1, charged 2..3, plus the decade of lambda* = 10^5.25 -> 5
+            exponents = [-3, -2, -1, 0, 1, 2, 3, 5]
+            self.assertEqual(proposal["lambda_grid"], [10.0**j for j in exponents])
+            self.assertEqual(proposal["decades_by_dataset"]["urbanev"], {"j_min": -3, "j_max": 1})
+            self.assertEqual(proposal["source_runs"], ["dev-u", "dev-c"])
+            names = [coldstart_e2e.l2sp_name(lam) for lam in proposal["lambda_grid"]]
+            self.assertEqual(len(set(names)), len(names))  # distinct M10 candidate rows
+
+            forced = root / "forced.json"
+            forced.write_text(json.dumps({"stations": []}))
+            config = root / "final.json"
+            config.write_text(json.dumps({**final_config(root / "x.csv", forced), "locked": False}))
+            argv = ["propose-grid", "--config", str(config), "--manifests", str(urban)]
+            self.assertEqual(L.main(argv), 0)
+            self.assertEqual(json.loads(config.read_text())["lambda_grid"], [0.01, 1])  # no write
+            self.assertEqual(L.main([*argv, "--write"]), 0)
+            written = json.loads(config.read_text())
+            self.assertEqual(written["lambda_grid"], [10.0**j for j in range(-3, 2)])
+            self.assertIn("rule", written["lambda_grid_source"])
+            self.assertFalse(
+                [p for p in L.final_config_problems({**written, "locked": True}) if "lambda" in p]
+            )
+            config.write_text(json.dumps({**written, "locked": True}))
+            self.assertEqual(L.main([*argv, "--write"]), 1)  # locked configs are not changed
+
+    def test_refuses_runs_without_brackets_or_final_runs(self) -> None:
+        from tools import coldstart_lock as L
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixed = root / "fixed.json"
+            fixed.write_text(
+                json.dumps(
+                    {
+                        "run_id": "r",
+                        "datasets": {"urbanev": {"lambda": [{"k": 1, "lambda_star": 1}]}},
+                    }
+                )
+            )
+            with self.assertRaises(L.LockError):
+                L.propose_lambda_grid([fixed])
+            final = dev_manifest(root / "f.json", "final-x", {"urbanev": [(0, 1, 0, 1, 1.0)]})
+            final.write_text(json.dumps({**json.loads(final.read_text()), "role": "final"}))
+            with self.assertRaises(L.LockError):
+                L.propose_lambda_grid([final])
+
+
 @unittest.skipUnless(HAS_TORCH, "torch not installed")
 class FinalRoleSmoke(unittest.TestCase):
     def test_guard_and_final_run(self) -> None:

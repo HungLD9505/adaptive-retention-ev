@@ -3,10 +3,14 @@
 Usage:
   python -m tools.coldstart_lock fill-lambda --config configs/coldstart/e2e-final-v1.json \
       --manifests <dev run>/manifest.json [...]
+  python -m tools.coldstart_lock propose-grid --config configs/coldstart/e2e-final-v1.json \
+      --manifests <dev run>/manifest.json [...] [--write]
   python -m tools.coldstart_lock lock --config configs/coldstart/e2e-final-v1.json
 
 fill-lambda writes dev lambda*(k) per dataset (geometric median over the dev seed runs) into an
-unlocked final config. lock writes configs/coldstart/locks/<config-stem>.lock.json for a config
+unlocked final config. propose-grid prints the fixed final lambda_grid derived from the dev
+bracketing records (see propose_lambda_grid) and writes it into an unlocked config with --write.
+lock writes configs/coldstart/locks/<config-stem>.lock.json for a config
 with "locked": true; it records the SHA-256 of the config bytes, of the committed analysis plan,
 of tools/coldstart_analyze.py and of every file the config references. It never overwrites a lock.
 verify_lock() is the guard that tools/coldstart_e2e.py --role final runs before any work.
@@ -17,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -190,12 +195,70 @@ def fill_dev_lambda(config: Path, manifests: list[Path]) -> dict:
     return cfg["dev_lambda_star"]
 
 
+GRID_RULE = (
+    "integer decades 10^j for every j between the smallest dev j_lo and the largest dev j_hi "
+    "of each dataset (union over datasets, over all dev seed runs and k), plus the rounded "
+    "decade (half up) of every dev lambda* (#139 section 8)"
+)
+
+
+def propose_lambda_grid(manifests: list[Path]) -> dict:
+    """The fixed final lambda_grid from dev-v3 bracketing records, one point per decade.
+
+    Per dataset the span runs from the smallest j_lo to the largest j_hi over all its dev seed
+    runs and k (an overlapping bracket, j_lo > j_hi, counts by its sorted ends). The grid is the
+    union of these spans over datasets plus floor(log10(lambda*) + 0.5) of every dev record, so each
+    locked dev lambda* has an evaluated neighbour within half a decade.
+    """
+    decades: set[int] = set()
+    spans: dict[str, list[int]] = {}
+    run_ids = []
+    for path in manifests:
+        manifest = json.loads(path.read_text())
+        if manifest.get("role", "dev") != "dev":
+            raise LockError(f"{path} is not a dev run; the final grid comes from dev only")
+        run_ids.append(manifest.get("run_id"))
+        for dataset, result in manifest["datasets"].items():
+            for record in result["lambda"]:
+                if "j_lo" not in record or "j_hi" not in record:
+                    raise LockError(f"{path} {dataset} k={record['k']} has no bracket (j_lo/j_hi)")
+                low, high = sorted((int(record["j_lo"]), int(record["j_hi"])))
+                span = spans.setdefault(dataset, [low, high])
+                span[:] = [min(span[0], low), max(span[1], high)]
+                decades.add(math.floor(round(math.log10(float(record["lambda_star"])), 9) + 0.5))
+    if not spans:
+        raise LockError("no dev lambda records in the given manifests")
+    for low, high in spans.values():
+        decades.update(range(low, high + 1))
+    return {
+        "rule": GRID_RULE,
+        "decades_by_dataset": {d: {"j_min": lo, "j_max": hi} for d, (lo, hi) in spans.items()},
+        "source_runs": run_ids,
+        "manifest_sha256": {str(p): sha256_bytes(p.read_bytes()) for p in manifests},
+        "lambda_grid": [10.0**j for j in sorted(decades)],
+    }
+
+
+def write_lambda_grid(config: Path, proposal: dict) -> None:
+    """Write lambda_grid and its provenance into an unlocked final config."""
+    cfg = json.loads(config.read_text())
+    if cfg.get("locked"):
+        raise LockError("config is locked; lambda_grid can only be written before locking")
+    cfg["lambda_grid"] = proposal["lambda_grid"]
+    cfg["lambda_grid_source"] = {k: v for k, v in proposal.items() if k != "lambda_grid"}
+    config.write_text(json.dumps(cfg, indent=2) + "\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     fill = sub.add_parser("fill-lambda", help="write dev lambda*(k) into an unlocked config")
     fill.add_argument("--config", required=True)
     fill.add_argument("--manifests", nargs="+", required=True, help="dev run manifest.json files")
+    grid = sub.add_parser("propose-grid", help="propose the fixed final lambda_grid from dev")
+    grid.add_argument("--config", required=True)
+    grid.add_argument("--manifests", nargs="+", required=True, help="dev run manifest.json files")
+    grid.add_argument("--write", action="store_true", help="write it into the unlocked config")
     lock = sub.add_parser("lock", help="create the lock file for a locked final config")
     lock.add_argument("--config", required=True)
     lock.add_argument("--plan", default=DEFAULT_PLAN, help="committed analysis plan (repo path)")
@@ -204,6 +267,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "fill-lambda":
             table = fill_dev_lambda(Path(args.config), [Path(m) for m in args.manifests])
             print(json.dumps(table, indent=1))
+        elif args.command == "propose-grid":
+            proposal = propose_lambda_grid([Path(m) for m in args.manifests])
+            print(json.dumps(proposal, indent=1))
+            if args.write:
+                write_lambda_grid(Path(args.config), proposal)
+                print(f"lambda_grid written to {args.config}")
         else:
             print(f"lock written: {write_lock(Path(args.config), args.plan)}")
     except LockError as error:
