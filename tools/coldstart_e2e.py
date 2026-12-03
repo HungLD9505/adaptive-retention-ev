@@ -132,9 +132,11 @@ def run_dataset(
             cal = ev_cal[:, lo:hi]
             preds = R.replay_naive(ev.values, t0, k, eval_days)
             if chronos is not None and seed == cfg["seeds"][0]:
+                chronos_started = time.time()
                 preds["M11"] = R.replay_chronos(
                     chronos, ev.values, t0, k, eval_days, cfg["chronos"]["batch"]
                 )
+                LOGGER.info("%s k %d chronos %.0fs", dataset, k, time.time() - chronos_started)
             variants = [R.Variant("M5", "source", trains=False), R.Variant("M7", "source", 0.0)]
             variants += [R.Variant(f"L2SP_{lam:g}", "source", lam) for lam in cfg["lambda_grid"]]
             if k >= 2:

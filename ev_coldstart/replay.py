@@ -7,6 +7,7 @@ on exactly that, then forecasts day tau. Day tau's labels are only used from day
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -161,7 +162,17 @@ def replay_neural(
         trains = torch.tensor([v.trains for v, _ in chunk], device=device, dtype=torch.float32)
         optimizer = torch.optim.Adam(params.values(), lr=settings.lr)
         rng = torch.Generator().manual_seed(seed * 7919 + k)
+        chunk_started = time.time()
         for day in range(eval_days):
+            if day % 30 == 0:
+                LOGGER.info(
+                    "k=%d chunk %d day %d/%d %.0fs",
+                    k,
+                    start // settings.chunk_size + 1,
+                    day,
+                    eval_days,
+                    time.time() - chunk_started,
+                )
             available = (k + day) * HOURS
             lam = torch.tensor([v.lam_at(k + day) for v, _ in chunk], device=device)
             steps = settings.initial_steps if day == 0 else settings.daily_steps
