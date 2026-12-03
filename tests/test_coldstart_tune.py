@@ -77,6 +77,11 @@ class TuneSmoke(unittest.TestCase):
             self.assertEqual(m3["pretrain"]["entries"], {})
             self.assertEqual(m3["k_list"], [2, 7])
 
+            # M3 on a non-GRU backbone: its shape-only anchor must use that backbone too.
+            argv[3] = str(root / "runs_m3_dlinear")
+            argv += ["--backbone", "dlinear"]
+            self.assertEqual(coldstart_tune.main([*argv, "--trials", "1", "--seed", "1"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

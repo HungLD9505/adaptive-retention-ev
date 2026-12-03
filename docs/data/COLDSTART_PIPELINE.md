@@ -16,7 +16,7 @@ method row is scored on the same dev stations, days and hours.
 | `tools/coldstart_e2e.py` | One run: cohort → pretrain → replay of every row per k → lambda* → M9 → `station_mae.csv` + manifest | §5 |
 | `tools/coldstart_analyze.py` | Main table, declared contrasts with Holm, gates G1/G2, lambda curve, RQ3; combines several runs | §8, §9 |
 | `tools/coldstart_tune.py` | TPE tuning of one row's training settings on dev tuning stations | rule 4 |
-| `tools/coldstart_select_settings.py` | Backbone per dataset from tune runs (row M7, tie rule dlinear < gru < lstm) → `tuned-settings-<tag>.json` | eq. (4) |
+| `tools/coldstart_select_settings.py` | Backbone per dataset from tune runs (row M7, tie rule dlinear < gru < lstm) plus M3's own settings on that backbone → `tuned-settings-<tag>.json` | eq. (4) |
 | `tools/coldstart_inputs.py` | Per-dataset settings merge (`train_from`), dev lambda*(k) pooled over dev runs | eq. (11), M8′ |
 | `tools/coldstart_lock.py` | Fills dev lambda* into the final config and writes the lock file; guard for `--role final` | rule 5, §8 |
 | `tools/make_job_notebooks.py` | Generates Colab job notebooks (one per dataset × seed group) | — |
@@ -53,10 +53,16 @@ pretraining loss curve.
 
 ## From tuning to the single final run
 
-1. Tune each backbone for row M7 with the same `--trials` (`tools/coldstart_tune.py --backbone`).
+1. Tune each backbone for row M7 with the same `--trials` (`tools/coldstart_tune.py --backbone`),
+   and row M3 with the same `--trials` on (at least) the backbone M7 will choose (#139 rule 4).
 2. `python -m tools.coldstart_select_settings --runs '<root>/tune-*' --tag v1 [--tolerance x]`
-   writes `configs/coldstart/tuned-settings-v1.json` (backbone, best parameters, pretraining lr,
-   objectives, margin to the runner-up, trial counts, run IDs and manifest hashes).
+   writes `configs/coldstart/tuned-settings-v1.json`. Per dataset, `source_rows` holds the M7
+   choice used by every source-initialised row (backbone, best parameters, pretraining lr,
+   objectives, margin to the runner-up, trial counts, run IDs and manifest hashes) and `M3` holds
+   M3's own best parameters on the same backbone (its run ID, objective and manifest hash). It
+   refuses when no comparable M3 run exists for the chosen backbone. `coldstart_e2e` then
+   replays M3 alone with its settings (`row_train.M3` in the manifest); tuned-settings files
+   without per-row entries keep every neural row on one shared setting, as before.
 3. `configs/coldstart/e2e-dev-v3.json` reads it through `"train_from"` and **must not be run
    before that file exists** (the run stops with an error otherwise). It scores every kept dev
    station (`dev_subset` is capped at the dev pool; `dev_pool`, `dev_subset_requested` and

@@ -69,8 +69,15 @@ def cross_dataset_lambda(source: dict, dataset: str, k_grid: list[int]) -> dict[
 
 
 def dataset_settings(cfg: dict, dataset: str) -> dict:
-    """Global train/pretrain < train_from[dataset] < datasets.<name> overrides (recorded)."""
+    """Global train/pretrain < train_from[dataset] < datasets.<name> overrides (recorded).
+
+    A train_from entry is either the older flat {"train", "pretrain"} (every neural row shares
+    it) or {"source_rows": {...}, "M3": {...}} from tools/coldstart_select_settings.py. Then
+    "train"/"pretrain" come from source_rows and row_train["M3"] holds M3's own settings, merged
+    in the same order. row_train is empty when every neural row shares "train".
+    """
     tuned: dict = {}
+    row_tuned: dict = {}
     record: dict = {"train_from": None}
     if cfg.get("train_from"):
         path = resolve(cfg["train_from"])
@@ -83,11 +90,22 @@ def dataset_settings(cfg: dict, dataset: str) -> dict:
         if not tuned:
             raise ValueError(f"train_from {cfg['train_from']} has no settings for {dataset}")
         record["train_from"] = {"path": cfg["train_from"], "sha256": sha256_file(path)}
+        if "source_rows" in tuned:
+            row_tuned = {row: entry for row, entry in tuned.items() if row != "source_rows"}
+            tuned = tuned["source_rows"]
     spec = cfg["datasets"][dataset]
     record["train"] = {**cfg["train"], **tuned.get("train", {}), **spec.get("train", {})}
     record["pretrain"] = {
         **cfg["pretrain"],
         **tuned.get("pretrain", {}),
         **spec.get("pretrain", {}),
+    }
+    record["row_train"] = {
+        row: {**cfg["train"], **entry["train"], **spec.get("train", {})}
+        for row, entry in row_tuned.items()
+    }
+    record["row_settings_from"] = {
+        row: {key: entry.get(key) for key in ("run_id", "objective", "manifest_sha256")}
+        for row, entry in row_tuned.items()
     }
     return record

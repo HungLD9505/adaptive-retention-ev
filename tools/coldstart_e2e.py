@@ -8,7 +8,10 @@ stations are scored (the first "dev_subset" by a salted hash, capped at the dev 
 
 Training settings: the global "train" is overlaid by datasets.<name>.train from the "train_from"
 tuned-settings file (tools/coldstart_select_settings.py), then by an inline datasets.<name>.train;
-"pretrain" merges the same way. The resolved settings are recorded per dataset.
+"pretrain" merges the same way. The resolved settings are recorded per dataset. A tuned-settings
+file with per-row entries ({"source_rows", "M3"}) gives M3 its own settings (#139 rule 4): M3 is
+then replayed alone with them (row_train.M3 in the manifest), every other neural row with
+"train". Without per-row entries all neural rows share "train" and are batched as before.
 
 --role final refuses to run unless the config is locked and matches its lock file
 (tools/coldstart_lock.py). It scores all final stations and never dev ones, uses the locked dev
@@ -199,6 +202,46 @@ def m10_reference(
     }
 
 
+def own_row_settings(resolved: dict) -> R.TrainSettings | None:
+    """M3's own tuned settings (#139 rule 4), or None when it shares the source-row "train"."""
+    unknown = set(resolved["row_train"]) - {"M3"}
+    if unknown:
+        raise ValueError(f"per-row settings are only supported for M3, not {sorted(unknown)}")
+    if "M3" not in resolved["row_train"]:
+        return None
+    return R.TrainSettings(**resolved["row_train"]["M3"])
+
+
+def replay_random_row(
+    variant: R.Variant,
+    settings: R.TrainSettings,
+    series: np.ndarray,
+    calendar: np.ndarray,
+    scale: np.ndarray,
+    k: int,
+    eval_days: int,
+    seed: int,
+    device: str,
+) -> np.ndarray:
+    """Replay a random-init row alone with its own settings, as tools/coldstart_tune.py does.
+
+    Its lambda is 0 and it never starts from the source model, so the anchor passed to
+    replay_neural is a shape-only random init that matches the row's own hidden/head/backbone.
+    """
+    import torch
+
+    from ev_coldstart.model import init_params
+
+    generator = torch.Generator().manual_seed(seed)
+    shapes = init_params(
+        1, settings.hidden, settings.head, generator, device, backbone=settings.backbone
+    )
+    out = R.replay_neural(
+        [variant], series, calendar, scale, k, eval_days, shapes, settings, seed, device
+    )
+    return out[variant.name]
+
+
 def run_dataset(
     cfg: dict,
     dataset: str,
@@ -231,6 +274,8 @@ def run_dataset(
     pretrain = resolved["pretrain"]
     # Tuning pretrains with its base lr (tools/coldstart_tune.py); "pretrain.lr" reproduces that.
     pre_settings = R.TrainSettings(**{**resolved["train"], "lr": pretrain.get("lr", settings.lr)})
+    m3_settings = own_row_settings(resolved)
+    resolved["m3_settings"] = "train" if m3_settings is None else "row_train.M3"
 
     src_series, src_cal = source_inputs(flat, calendars, source_mask, t0)
 
@@ -268,7 +313,7 @@ def run_dataset(
                 variants += [R.Variant(l2sp_name(lam), "source", lam) for lam in cfg["lambda_grid"]]
             if final_lambda is not None:
                 variants.append(R.Variant("M8", "source", final_lambda[k]))
-            if k >= 2:
+            if k >= 2 and m3_settings is None:  # M3 shares the source-row settings
                 variants.append(R.Variant("M3", "random", 0.0))
             if cross_lambda is not None:
                 variants.append(R.Variant("M8prime", "source", cross_lambda[k]))
@@ -304,6 +349,19 @@ def run_dataset(
                 )
 
             replay(variants)
+            if k >= 2 and m3_settings is not None:
+                m3 = replay_random_row(
+                    R.Variant("M3", "random", 0.0),
+                    m3_settings,
+                    series,
+                    cal,
+                    scale,
+                    k,
+                    eval_days,
+                    seed,
+                    device,
+                )
+                maes["M3"] = E.station_mae(m3, ev.values, mask, t0)
             stage_one[k] = maes
             if final_lambda is not None:
                 lam_star[k] = final_lambda[k]
