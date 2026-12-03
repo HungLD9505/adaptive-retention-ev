@@ -249,7 +249,7 @@ $$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\frac{\sigma_\ell}{\sqrt S}$$
 |---|---|---|
 | Data facts | 12, 24, 7, 168 | Units of time |
 | Design choice [Ours] | 24 h input window, 1 h stride, two-layer MLP head, clip at 0, M2 fallback | One source model serves every $k \ge 2$; few target pairs; energy cannot be negative |
-| Design choice [Ours] | $k$ grid {1, 2, 4, 7, 14, 28, 56} | Roughly doubling, so the learning curve reads on a log axis (Viering & Loog 2022). Whole weeks from 7 days. 56 is the largest value that fits before $T_0$ |
+| Design choice, literature-anchored | $k$ grid {1, 2, 4, 7, 14, 28, 56} | Dense at the start and sparser later, following how Banda et al. 2021 sampled target data (12–120 h, then 1200 and 6961 h). Banda found transfer starts to win at 24–60 h, so the grid needs 1, 2 and 4 days. It covers the target histories used in the literature: 10/20 days (Narayana Gowda et al.), 2 weeks (Ali et al. 2024), and 7/14/28 days (Report 1). Points are log-spaced (Viering & Loog 2022) and whole weeks from 7 days. 56 is the largest value that fits before $T_0$. The replay reads error for every accumulated day count from 1 to 91 from the k = 1 start |
 | Design choice [Ours] | $T_0$ at the dataset midpoint | Equal halves for pretraining and evaluation |
 | Design choice [Ours] | M9 interpolation, retention distance $r$ | Add no new constant |
 | Compute budget | 5 seeds, 4 λ points per decade, TPE trial count, dev search subset, RQ3 subset | Declared. A sensitivity check on dev shows the conclusions do not change (NeurIPS checklist practice) |
