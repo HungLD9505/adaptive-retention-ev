@@ -56,6 +56,46 @@ CHARGED rows are all marked valid because the publisher imputed missing values.
 
 ---
 
+## 1b. What is kept, removed, changed and added relative to the old implementation
+
+**Kept**, after the P1 re-check:
+- Raw archive catalog and verification (`tools/sources`).
+- Hourly processing: UrbanEV 12/12 aggregation, validity masks, no zero-fill.
+- Hashed station split code (`ev_inputs/splits.py`), with a new salt.
+- Forecast-before-label replay engine (`ev_runner`).
+- GRU model and training loop (`ev_models`).
+- Naive baselines (`ev_baselines/naive.py`).
+- Run records: config, input identity, code version, run ID.
+
+**Removed**, because these parts have no source, no evidence of benefit, or both:
+- The bootstrap switching controller (`ev_control/confidence.py`), with its block length, segment, levels Λ, δ and α.
+- Forecast fusion (w₀, η).
+- The latent retention penalty normalised by s_k + ε.
+- The 15-policy bank in `ev_baselines/policies.py`, replaced by the 12 rows in Section 5.
+- Fixed hyperparameters: 10 epochs, lr 1e-3, batch 64, hidden 64 × 2 layers, P95 scaling, sin/cos calendar, Softplus output, and adaptation of 3 epochs followed by one step per day.
+
+**Changed**:
+- Retention penalty: latent distance becomes L2-SP on parameters, Eq. (9).
+- Scaling: P95 becomes Chronos mean-absolute scaling, Eq. (2).
+- Calendar input: sin/cos becomes one-hot hour and weekday plus a holiday flag, Eq. (3).
+- History budget: fixed 7/14/28 becomes the grid {1, 2, 4, 7, 14, 28, 56}.
+- Metric: MAE in kWh becomes relative MAE against naive, with a geometric mean, Eqs. (20)–(21).
+- Statistics: moving-block bootstrap becomes Wilcoxon with Hodges–Lehmann intervals and Holm adjustment, Eqs. (22)–(25).
+- Cohort: a new split, a new final cohort that excludes old Final stations, and $T_0$ at the dataset midpoint.
+
+**Added**:
+- Rows M2 (weekly naive), M5 (frozen) and M10 (oracle) next to the transfer rows.
+- Chronos-2 rows M11–M14 for zero-shot, free fine-tuning, L2-SP and LoRA.
+- λ selection by bracketing, a log grid and the one-SE rule, Eqs. (14)–(16).
+- The M9 data-adaptive λ schedule, Eq. (17).
+- Retention distance $r$, Eq. (18).
+- TPE search with an equal budget per row.
+- Gates 1–2 and MDE reporting, Eq. (26).
+- Batched multi-station training for compute.
+- Holiday calendars.
+
+---
+
 ## 2. Research gap (checked against the literature on 2–3 Dec 2026)
 
 **Established**
