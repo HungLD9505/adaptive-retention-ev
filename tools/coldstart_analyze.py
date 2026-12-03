@@ -22,7 +22,13 @@ from ev_coldstart.evaluate import hodges_lehmann
 ROOT = Path(__file__).resolve().parents[1]
 CONTRASTS = {
     "RQ1": [("M7", "M3"), ("M7", "M1"), ("M7", "M2"), ("M11", "M1"), ("M7", "M11"), ("M5", "M7")],
-    "RQ2": [("M8", "M7"), ("M8", "M5"), ("M9", "M8")],
+    "RQ2": [
+        ("M8", "M7"),
+        ("M8", "M5"),
+        ("M9", "M8"),
+        ("M8prime", "M8"),
+        ("M8prime", "M7"),
+    ],
 }
 FEATURES = ("mean", "cv", "zero_share", "profile_corr")
 
@@ -100,30 +106,43 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
-def gates(station: pd.DataFrame, lambdas: list[float]) -> pd.DataFrame:
-    """G1: M5 and M7 differ. G2: smallest lambda ~ M7 and largest lambda ~ M5 (CI contains 0)."""
+def gates(
+    station: pd.DataFrame, lambdas: list[float] | None, brackets: list[dict] | None = None
+) -> pd.DataFrame:
+    """G1: M5 and M7 differ. G2 (fixed grid): smallest lambda ~ M7 and largest lambda ~ M5.
+
+    With lambdas None (bracket search), G2 is read from the per-seed bracket records: it passes
+    for (dataset, k) only if every seed reached both endpoints.
+    """
     rows = []
-    lo, hi = f"L2SP_{min(lambdas):g}", f"L2SP_{max(lambdas):g}"
     for dataset in sorted(station.dataset.unique()):
         for k in sorted(station.k.unique()):
-            pairs = [
-                paired(station, dataset, int(k), *p) for p in (("M5", "M7"), (lo, "M7"), (hi, "M5"))
-            ]
+            names = [("M5", "M7")]
+            if lambdas is not None:
+                names += [(f"L2SP_{min(lambdas):g}", "M7"), (f"L2SP_{max(lambdas):g}", "M5")]
+            pairs = [paired(station, dataset, int(k), *p) for p in names]
             if min(len(p) for p in pairs) < 6:
                 continue
-            g1, low, high = (hodges_lehmann(p) for p in pairs)
-            rows.append(
-                {
-                    "dataset": dataset,
-                    "k": int(k),
-                    "G1_m5_vs_m7_p": g1["wilcoxon_p"],
-                    "G1_pass": g1["wilcoxon_p"] < 0.05,
-                    "G2_low_end_ci": low["ci_percent"],
-                    "G2_low_pass": low["ci_percent"][0] <= 0 <= low["ci_percent"][1],
-                    "G2_high_end_ci": high["ci_percent"],
-                    "G2_high_pass": high["ci_percent"][0] <= 0 <= high["ci_percent"][1],
-                }
-            )
+            g1 = hodges_lehmann(pairs[0])
+            row = {
+                "dataset": dataset,
+                "k": int(k),
+                "G1_m5_vs_m7_p": g1["wilcoxon_p"],
+                "G1_pass": g1["wilcoxon_p"] < 0.05,
+            }
+            if lambdas is not None:
+                low, high = hodges_lehmann(pairs[1]), hodges_lehmann(pairs[2])
+                row["G2_low_end_ci"] = low["ci_percent"]
+                row["G2_low_pass"] = low["ci_percent"][0] <= 0 <= low["ci_percent"][1]
+                row["G2_high_end_ci"] = high["ci_percent"]
+                row["G2_high_pass"] = high["ci_percent"][0] <= 0 <= high["ci_percent"][1]
+            else:
+                found = [
+                    b for b in brackets or [] if b["dataset"] == dataset and int(b["k"]) == int(k)
+                ]
+                row["G2_low_pass"] = bool(found) and all(b["low_reached"] for b in found)
+                row["G2_high_pass"] = bool(found) and all(b["high_reached"] for b in found)
+            rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -284,7 +303,10 @@ def main(argv: list[str] | None = None) -> int:
     station = station_table(run)
     main_t = main_table(station)
     con = contrasts(station)
-    gate = gates(station, manifest["config"]["lambda_grid"])
+    brackets = [r for d in manifest["datasets"].values() for r in d["lambda"]]
+    cfg = manifest["config"]
+    fixed_grid = None if cfg.get("lambda_search") else cfg["lambda_grid"]
+    gate = gates(station, fixed_grid, brackets)
     curve = lambda_curve(main_t)
     features = station_features(manifest, Path(args.data_root))
     rq3_table = rq3(station, features)

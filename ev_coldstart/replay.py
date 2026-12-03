@@ -13,7 +13,15 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from ev_coldstart.model import Params, broadcast, forward, init_params, l1_per_station, l2_sp
+from ev_coldstart.model import (
+    Params,
+    broadcast,
+    forward,
+    init_params,
+    l1_per_station,
+    l2_sp,
+    relative_distance,
+)
 
 HOURS = 24
 WINDOW = 2 * HOURS
@@ -165,11 +173,18 @@ def replay_neural(
     settings: TrainSettings,
     seed: int,
     device: str,
+    distances: dict[str, np.ndarray] | None = None,
 ) -> dict[str, np.ndarray]:
-    """Replay every variant on S stations. series [S, (k+E)*24] scaled from T0-k; returns kWh [S, E, 24]."""
+    """Replay every variant on S stations. series [S, (k+E)*24] scaled from T0-k; returns kWh [S, E, 24].
+
+    If a dict is passed as distances, it receives each variant's per-station retention distance
+    r (#139 eq. 13) of the final parameters against the source model.
+    """
     s = series.shape[0]
     jobs = [(v, i) for i in range(s) for v in variants]
     out = {v.name: np.zeros((s, eval_days, HOURS), dtype=np.float32) for v in variants}
+    if distances is not None:
+        distances.update({v.name: np.zeros(s) for v in variants})
     chunk_size = max(1, settings.chunk_size // len(variants)) * len(variants)
     for start in range(0, len(jobs), chunk_size):
         chunk = jobs[start : start + chunk_size]
@@ -243,6 +258,11 @@ def replay_neural(
                 kwh = (pred * c[:, None]).clamp_min(0.0).cpu().numpy()
             for row, (variant, station) in enumerate(chunk):
                 out[variant.name][station, day] = kwh[row]
+        if distances is not None:
+            with torch.no_grad():
+                r = relative_distance(params, anchor).cpu().numpy()
+            for row, (variant, station) in enumerate(chunk):
+                distances[variant.name][station] = r[row]
         LOGGER.info(
             "k=%d chunk %d/%d done",
             k,
