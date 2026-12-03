@@ -19,9 +19,10 @@ file's hash. It does not claim that any method wins: nulls and negative results 
 
 ## Declared contrasts (each at every k and for each dataset)
 
-Effect: Hodges-Lehmann estimate of per-station $\ell_s=\log(\mathrm{MAE}_A/\mathrm{MAE}_B)$,
-reported as $100(e^{\hat\Delta}-1)\%$ (negative means A is better), with the distribution-free
-95% CI from the Wilcoxon distribution (eq. 16-17) and the Wilcoxon signed-rank p-value (eq. 18).
+Effect: median of per-station $\ell_s=\log(\mathrm{MAE}_A/\mathrm{MAE}_B)$, reported as
+$100(e^{\hat\Delta}-1)\%$ (negative means A is better), with the order-statistic 95% CI and the
+sign-test p-value (primary; see the decision below). The Hodges-Lehmann estimate, its Wilcoxon
+CI (eq. 16-17) and the Wilcoxon signed-rank p-value (eq. 18) are reported as secondary columns.
 A contrast is reported only when at least 6 paired stations exist.
 
 The CI limits are $w_{(C_\alpha)}$ and $w_{(N+1-C_\alpha)}$ of the sorted Walsh averages, with
@@ -66,7 +67,7 @@ a practically relevant effect is reported as inconclusive, not as "no effect".
 
 ## Gates (never require a method to win)
 
-- **Gate 1:** M5 and M7 differ (Wilcoxon p < 0.05) on dev, so fine-tuning moves the model.
+- **Gate 1:** M5 and M7 differ (sign-test p < 0.05) on dev, so fine-tuning moves the model.
 - **Gate 2:** λ bracketing on dev reaches both endpoints (free and frozen), checked with the
   retention distance $r$ (eq. 13). On final, the fixed grid's extremes are compared with M7 and M5
   as a descriptive check only.
@@ -85,8 +86,8 @@ used to repair it.
 
 ## Decisions that must be settled on dev before locking
 
-- Wilcoxon symmetry check on dev (#139 §12). If it fails, the sign test replaces the signed-rank
-  test; that change must be committed to this file and the code before the lock is created.
+- Wilcoxon symmetry check on dev (#139 §12). Settled: symmetry was rejected, so the sign test is
+  primary (see the decision above); it is committed here and in the code before the lock.
 - Training settings per dataset (backbone and TPE best parameters), from
   `configs/coldstart/tuned-settings-<tag>.json`.
 - Dev λ*(k) per dataset and the final λ grid.
