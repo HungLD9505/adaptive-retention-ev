@@ -24,6 +24,18 @@ reported as $100(e^{\hat\Delta}-1)\%$ (negative means A is better), with the dis
 95% CI from the Wilcoxon distribution (eq. 16-17) and the Wilcoxon signed-rank p-value (eq. 18).
 A contrast is reported only when at least 6 paired stations exist.
 
+The CI limits are $w_{(C_\alpha)}$ and $w_{(N+1-C_\alpha)}$ of the sorted Walsh averages, with
+$C_\alpha=T_{\mathrm{crit}}+1$. For $S\le 50$ the critical value comes from the exact null
+distribution of $W^+$ (dynamic programming over ranks); above 50 from the normal approximation
+with continuity correction. At $S=6$ the 95% CI is the full Walsh range. `contrasts.csv` records
+`ci_method` and `c_alpha`.
+
+Assumption diagnostics reported next to every contrast (they do not change the primary test):
+the Miao-Gel-Gastwirth test of symmetry of $\ell_s$ (`symmetry_p`, `symmetry_rejected` at 0.05),
+and the sign-test fallback: the sample median (`median_pct`), its order-statistic 95% CI
+(`sign_ci_low_pct`, `sign_ci_high_pct`) and the sign-test p-value with Holm (`sign_p`,
+`sign_p_holm`). All CIs are written as two numeric columns.
+
 | Family | Contrasts (A vs B) |
 |---|---|
 | RQ1 | M7 vs M3 · M7 vs M1 · M7 vs M2 · M11 vs M1 · M7 vs M11 · M5 vs M7 |

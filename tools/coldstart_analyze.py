@@ -17,7 +17,7 @@ import pandas as pd
 from scipy import stats
 
 from ev_coldstart import data as D
-from ev_coldstart.evaluate import hodges_lehmann
+from ev_coldstart.evaluate import hodges_lehmann, sign_test, symmetry_test
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRASTS = {
@@ -32,6 +32,7 @@ CONTRASTS = {
     ],
 }
 FEATURES = ("mean", "cv", "zero_share", "profile_corr")
+SYMMETRY_ALPHA = 0.05  # level of the per-contrast symmetry diagnostic (#139 §12)
 
 
 def holm(pvalues: pd.Series) -> pd.Series:
@@ -86,6 +87,8 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
                     if len(ell) < 6:
                         continue
                     res = hodges_lehmann(ell)
+                    sign = sign_test(ell)
+                    symmetry = symmetry_test(ell)
                     mde = z * np.std(ell, ddof=1) / np.sqrt(len(ell))
                     rows.append(
                         {
@@ -95,19 +98,43 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
                             "contrast": f"{a} vs {b}",
                             "n": res["n"],
                             "effect_pct": res["hl_percent"],
-                            "ci_low_pct": res["ci_percent"][0],
-                            "ci_high_pct": res["ci_percent"][1],
+                            "ci_low_pct": res["ci_low_percent"],
+                            "ci_high_pct": res["ci_high_percent"],
+                            "ci_method": res["ci_method"],
+                            "c_alpha": res["c_alpha"],
                             "p": res["wilcoxon_p"],
                             "mde_pct": 100 * (np.exp(mde) - 1),
+                            "symmetry_stat": symmetry["statistic"],
+                            "symmetry_p": symmetry["p"],
+                            "symmetry_rejected": bool(symmetry["p"] < SYMMETRY_ALPHA),
+                            "median_pct": sign["median_percent"],
+                            "sign_ci_low_pct": sign["ci_low_percent"],
+                            "sign_ci_high_pct": sign["ci_high_percent"],
+                            "sign_p": sign["sign_p"],
                         }
                     )
     table = pd.DataFrame(rows)
     if table.empty:
         return table
     table["p_holm"] = np.nan
+    table["sign_p_holm"] = np.nan
     for _, idx in table.groupby(["dataset", "rq"]).groups.items():
         table.loc[idx, "p_holm"] = holm(table.loc[idx, "p"])
+        table.loc[idx, "sign_p_holm"] = holm(table.loc[idx, "sign_p"])
     return table
+
+
+def symmetry_summary(con: pd.DataFrame) -> pd.DataFrame:
+    """Count contrasts whose per-station log ratios reject symmetry, per (dataset, rq)."""
+    if con.empty:
+        return pd.DataFrame()
+    summary = con.groupby(["dataset", "rq"]).agg(
+        contrasts=("symmetry_rejected", "size"),
+        symmetry_rejected=("symmetry_rejected", "sum"),
+        wilcoxon_holm_sig=("p_holm", lambda p: int((p < 0.05).sum())),
+        sign_holm_sig=("sign_p_holm", lambda p: int((p < 0.05).sum())),
+    )
+    return summary.reset_index()
 
 
 def gates(
@@ -136,10 +163,10 @@ def gates(
             }
             if lambdas is not None:
                 low, high = hodges_lehmann(pairs[1]), hodges_lehmann(pairs[2])
-                row["G2_low_end_ci"] = low["ci_percent"]
-                row["G2_low_pass"] = low["ci_percent"][0] <= 0 <= low["ci_percent"][1]
-                row["G2_high_end_ci"] = high["ci_percent"]
-                row["G2_high_pass"] = high["ci_percent"][0] <= 0 <= high["ci_percent"][1]
+                for name, res in (("low", low), ("high", high)):
+                    row[f"G2_{name}_end_ci_low_pct"] = res["ci_low_percent"]
+                    row[f"G2_{name}_end_ci_high_pct"] = res["ci_high_percent"]
+                    row[f"G2_{name}_pass"] = res["ci_low_percent"] <= 0 <= res["ci_high_percent"]
             else:
                 found = [
                     b for b in brackets or [] if b["dataset"] == dataset and int(b["k"]) == int(k)
@@ -289,7 +316,14 @@ def report(
         md(gate),
         "",
         "## Declared contrasts (effect = Hodges-Lehmann % change of A vs B; negative = A better)",
+        "CI: exact Wilcoxon C_alpha for n <= 50, normal approximation with continuity correction"
+        " above. symmetry_p: Miao-Gel-Gastwirth test of symmetry of the per-station log ratios;"
+        " sign_p and sign_ci: sign test and order-statistic CI for the median (fallback, #139 §12).",
+        "",
         md(con.round(4)),
+        "",
+        "## Symmetry diagnostic (rows rejecting symmetry at 0.05)",
+        md(symmetry_summary(con)),
         "",
         "## RQ3 per-station analysis",
         md(rq3_table.round(4)),

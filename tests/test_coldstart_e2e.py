@@ -203,6 +203,12 @@ class AnalysisTests(unittest.TestCase):
         gate = A.gates(station, [0.0001, 100]).iloc[0]
         self.assertTrue(bool(gate.G1_pass))
         self.assertTrue(bool(gate.G2_low_pass) and bool(gate.G2_high_pass))
+        for column in ("G2_low_end_ci_low_pct", "G2_high_end_ci_high_pct"):
+            self.assertIsInstance(float(gate[column]), float)
+        for column in ("ci_low_pct", "sign_ci_high_pct", "sign_p_holm", "symmetry_p"):
+            self.assertTrue(np.isfinite(m7_m3[column]), column)
+        self.assertEqual(m7_m3.ci_method, "exact")
+        self.assertIn("symmetry_rejected", A.symmetry_summary(con))
         features = pd.DataFrame(
             {
                 "dataset": "urbanev",
