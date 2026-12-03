@@ -84,6 +84,18 @@ covers them. Each run records its own commit. Report the mix when the runs are c
 
 Seed 1 on Colab account 1 is still running: k = 2 at 02:10, about 3 h 40 min in.
 
+### Update 02:45 +07
+
+- Seed 1's Colab runtime (account 1) was disconnected at 02:34 during k = 4, after about 4 h. It
+  was most likely the quota, and its results are lost. All four Colab accounts now report "cannot
+  connect to GPU backend".
+- Kaggle allows at most 2 batch GPU sessions at once; both are in use by seeds 0 and 2. A seed-1
+  notebook is saved as a draft (`notebook16a6a4664b`, from `kaggle_e2e-dev-v3_charged_s1.ipynb`
+  at 889e694). Submit it with Save Version as soon as a slot frees (about 11:15).
+- Alternatively, run seed 1 as k-group jobs on Colab (`notebooks/coldstart_jobs/v3-kgroups/`,
+  `*_s1_*`) once Colab quotas recover. Do not push changes under `ev_coldstart/` or `tools/`
+  while a seed's k-group jobs are running, or `--m9-from` will refuse.
+
 ## Recovery if a CHARGED seed is lost
 
 Use k-group jobs (commit 2962505, `--k-list` and `--m9-from`). Each job takes about 1 h, and the
