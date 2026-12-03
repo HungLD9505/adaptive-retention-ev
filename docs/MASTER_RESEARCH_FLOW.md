@@ -36,9 +36,9 @@ flowchart TB
 Each point comes from the team's audit of the code, the runs and the processed data:
 
 - **Three RQs, three cohorts.** RQ1 used a separate history study (issue99), RQ2 used the Final run, and fusion used a 46-station subset. The numbers are not on one scale, so the RQs cannot be compared with each other.
-- **Adaptation too weak to measure retention.** Initial adaptation was about 3 Adam steps, then one step per day on a single example. The λ branches stayed almost identical, so RQ2's comparisons are mostly noise.
-- **Strong baselines missing.** Seasonal naive was not in the thesis tables, and on some CHARGED cities it beat transfer. Zero-shot foundation models were absent.
-- **Unsourced constants.** λ* = 0.798445, controller block 14 d, MBB segment 3, levels Λ, δ and α, fusion w₀ = 0.430782, η = α = 0.1, latent scale s_k + ε with ε = 0.001, P95 scaling, fixed epochs, learning rate and size.
+- **Adaptation too weak to measure retention.** Initial adaptation was 3 epochs on at most 27 examples with batch size 64, so about 3 Adam steps. After that it took one step per day on a single example. The λ variants barely differed. On the same four stations, Fixed and continuous λ reached 4.8031 and 4.8062 kWh, and 18 of 21 group intervals in the old RQ2 contained zero (#137). The design could not separate retention levels.
+- **Strong baselines missing.** Seasonal naive was not in the thesis tables. In the team's re-analysis of the old Final run summaries, seasonal naive beat transfer on CHARGED AMS and SZH. Zero-shot foundation models were absent.
+- **Constants without a documented source or selection rule.** Some were set by hand: controller block 14 d, MBB segment 3, levels Λ, δ and α, η = α = 0.1, latent scale s_k + ε with ε = 0.001, P95 scaling, learning rate 1e-3, batch 64, hidden size 64. Others were tuned on only four calibration stations without a documented search range or selection rule: λ* = 0.798445 from GP/EI, fusion w₀ = 0.430782, and the epoch count.
 - **Scale-dominated metric.** MAE in kWh is dominated by large stations.
 - **Data quality.** Counts below are from `data/processed/*integration-v1-20261020*`, whole period, valid hours only:
 
@@ -52,7 +52,7 @@ Each point comes from the team's audit of the code, the runs and the processed d
 | CHARGED SPO | 47 | 6 | 7 | 34 |
 | CHARGED SZH | 1445 | 68 | 519 | 858 |
 
-CHARGED rows are all marked valid because the publisher imputed missing values.
+All CHARGED rows are marked valid. The publisher reports interpolating about 11.7% of values (10.70% + 0.99%; Guo et al. 2025), so CHARGED validity does not mean observed. These counts cover the whole period. The final exclusion rule in Section 4 uses the evaluation window, so the final counts will differ slightly.
 
 ---
 
@@ -99,16 +99,16 @@ CHARGED rows are all marked valid because the publisher imputed missing values.
 ## 2. Research gap (checked against the literature on 2–3 Dec 2026)
 
 **Established**
-- Transfer from other EV stations beats training from scratch once about 24–60 h of target data exist. Discrete freezing strategies have been compared. Source: Banda et al., ICCS 2021, doi:10.1007/978-3-030-77977-1_20.
+- In one study, transferring from residential to commercial EV stations beat training from scratch from roughly 24–60 h of target data onward. The same study compared discrete freezing strategies. Source: Banda et al., ICCS 2021, doi:10.1007/978-3-030-77977-1_20, read in full.
 - Transfer helps data-poor stations: Narayana Gowda et al. (Energy Systems); Ali et al. 2024 (arXiv 2409.11862); Zafar et al. 2025 (Energy and AI 21:100545); MIK-TST 2025 (arXiv 2505.06657).
-- STDeepSeek (IEEE TSG 2026, doi:10.1109/TSG.2026.3725028) forecasts newly built Shenzhen stations in few-shot and zero-shot settings. It uses a pretrained LLM, LoRA/OFT, and online updates with proximal regularisation. Read at abstract level.
+- STDeepSeek (IEEE TSG 2026, doi:10.1109/TSG.2026.3725028) reports few-shot and zero-shot forecasting motivated by data scarcity at newly built stations, on 124 Shenzhen stations. It uses a pretrained LLM, LoRA/OFT, and online updates with proximal regularisation. Read at abstract level.
 - TimesFM has been fine-tuned for EV charging load: Bao et al., C-TEIT 2025, LNEE 1543, doi:10.1007/978-981-95-6762-1_31. The abstract shows no cold-start setting.
 - Pruning before fine-tuning regularises time-series foundation models: Less Is More, NeurIPS 2025, arXiv 2505.23195.
-- Zero-shot Chronos-2 strongly beats trained deep models on UrbanEV at 3–12 h horizons: Yanes-Pulido & Rodrigues 2026, arXiv 2602.24238, preprint.
+- A preprint reports that zero-shot Chronos-2 beats trained deep models on UrbanEV at 3–12 h horizons: Yanes-Pulido & Rodrigues 2026, arXiv 2602.24238. Its baseline numbers differ from those in the UrbanEV paper, and the cause is unverified.
 
 **Missing, to our knowledge**
 
-Existing work proposes one model with one fixed amount of retention. No study does all of the following in one station-level, day-ahead cold-start protocol with strong simple baselines (seasonal naive, zero-shot Chronos-2):
+The EV studies found either propose one model with one retention setting, or compare a few discrete freezing strategies (Banda 2021). For STDeepSeek, only the abstract was read, so it is unknown whether it varies its regularisation strength. No study found does all of the following in one station-level, day-ahead cold-start protocol with strong simple baselines (seasonal naive, zero-shot Chronos-2):
 - measures how strongly fine-tuning should stay near pretrained parameters,
 - measures how that depends on the days of target history,
 - compares the kind of pretrained model: a small model from same-city stations or a time-series foundation model.
@@ -149,7 +149,10 @@ No row is required to win. The frozen and zero-shot rows are part of the compari
 - **Missing values.** Kept as missing with a mask. They are never zero-filled.
 - **Datasets kept separate.** There is no transfer between UrbanEV and CHARGED. CHARGED-SZH is not treated as external data for UrbanEV.
 - **Small cities.** JHB and SPO have about 6–7 final stations each. CHARGED is tested pooled across cities. Per-city results are descriptive only.
-- **Prequential daily loop.** The forecast for day $d$ is issued at the end of day $d-1$. Then the labels arrive, the forecast is scored and the model is updated. Small models update daily; Chronos-2 rows update every 7 days (Dawid 1984; Gama et al. 2013).
+- **Prequential daily loop** (Dawid 1984; Gama et al. 2013). The forecast for day $d$ is issued at the end of day $d-1$. Then the labels arrive, the forecast is scored and the model is updated.
+  - Small models update daily.
+  - Chronos-2 fine-tuning rows M12–M14 share one update cadence, set in P2 from the cost benchmark: weekly if affordable, otherwise fine-tuned once at $T_0$.
+  - The zero-shot row M11 always uses all labels available so far as context.
 
 ---
 
@@ -172,7 +175,7 @@ No row is required to win. The frozen and zero-shot rows are part of the compari
 
 **Comparability rules**
 1. Within each $k$, every row is scored on the same (station, day, hour) cells.
-2. Every row sees only the $k$ days of target history plus calendar inputs. Transfer rows also see source stations before $T_0$.
+2. At $T_0$, every row sees only the $k$ days of target history plus calendar inputs. After $T_0$, every row sees the same accumulated labels. Transfer rows also see source stations before $T_0$.
 3. The metric is relative MAE against each station's own naive.
 4. Every row gets the same tuning budget, on dev only.
 5. Contrasts and tests are frozen before final, and final runs once.
@@ -227,7 +230,7 @@ $$r=\frac{\lVert\theta-\theta_{\mathrm{src}}\rVert}{\lVert\theta_{\mathrm{src}}\
 
 **Evaluation**
 - (19) Station MAE in kWh over valid cells, averaged over seeds.
-- (20) Relative MAE [Ref: Hyndman & Koehler 2006]:
+- (20) Relative MAE against a benchmark forecast [Ref: Davydenko & Fildes 2013; scaled-error idea from Hyndman & Koehler 2006]:
 $$\mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{M1,s}}$$
 - (21) Geometric-mean aggregation [Ref: Davydenko & Fildes 2013]:
 $$\mathrm{Rel}_m=\exp\Big(\frac1S\sum_s\log\mathrm{rel}_{m,s}\Big)$$
@@ -249,10 +252,10 @@ $$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\frac{\sigma_\ell}{\sqrt S}$$
 |---|---|---|
 | Data facts | 12, 24, 7, 168 | Units of time |
 | Design choice [Ours] | 24 h input window, 1 h stride, two-layer MLP head, clip at 0, M2 fallback | One source model serves every $k \ge 2$; few target pairs; energy cannot be negative |
-| Design choice, literature-anchored | $k$ grid {1, 2, 4, 7, 14, 28, 56} | Dense at the start and sparser later, following how Banda et al. 2021 sampled target data (12–120 h, then 1200 and 6961 h). Banda found transfer starts to win at 24–60 h, so the grid needs 1, 2 and 4 days. It covers the target histories used in the literature: 10/20 days (Narayana Gowda et al.), 2 weeks (Ali et al. 2024), and 7/14/28 days (Report 1). Points are log-spaced (Viering & Loog 2022) and whole weeks from 7 days. 56 is the largest value that fits before $T_0$. The replay reads error for every accumulated day count from 1 to 91 from the k = 1 start |
+| Design choice, literature-anchored | $k$ grid {1, 2, 4, 7, 14, 28, 56} | Dense at the start and sparser later, following how Banda et al. 2021 sampled target data (12–120 h, then 1200 and 6961 h). Banda found transfer starts to win at 24–60 h, so the grid needs 1, 2 and 4 days. It covers the target histories used in the literature: 10/20 days (Narayana Gowda et al., known from a search snippet only, to verify), 2 weeks (Ali et al. 2024), and 7/14/28 days (Report 1). Points are log-spaced (Viering & Loog 2022) and whole weeks from 7 days. 56 is the largest value that fits before $T_0$. The k = 1 replay also shows how error evolves as days accumulate up to 91 under online updating. That is not the same as starting with that many days, which is what the separate k starts test |
 | Design choice [Ours] | $T_0$ at the dataset midpoint | Equal halves for pretraining and evaluation |
 | Design choice [Ours] | M9 interpolation, retention distance $r$ | Add no new constant |
-| Compute budget | 5 seeds, 4 λ points per decade, TPE trial count, dev search subset, RQ3 subset | Declared. A sensitivity check on dev shows the conclusions do not change (NeurIPS checklist practice) |
+| Compute budget | 5 seeds, 4 λ points per decade, TPE trial count, dev search subset, RQ3 subset | Declared, as the NeurIPS checklist asks. A sensitivity check on dev (for example 3 vs 5 seeds, 4 vs 8 points per decade) will be reported. If conclusions change, that is reported as a limitation |
 | Convention | 95% level, 80% power | Fisher 1925; Cohen 1988 |
 | Removed | Every old unsourced constant from Section 1 | — |
 
@@ -297,7 +300,7 @@ The novelty is empirical. No new architecture is claimed. M9 is the only new pro
 
 ## 11. Compute plan (rough estimates, to be measured in P2)
 
-Free GPUs are Kaggle (about 30 GPU-h per account per week) and Colab. Planned work:
+Free GPUs are Kaggle (currently about 30 GPU-h per week for each team member's own account) and Colab. Planned work:
 
 | Part | Estimate |
 |---|---|
@@ -335,6 +338,8 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 - Can L2-SP be added to the AutoGluon training loop?
 - Are holiday calendars available for China and the six CHARGED cities?
 - Does the Wilcoxon symmetry assumption hold on dev? If not, use a sign test.
+- λ bracketing depends on how many dev stations are used. Report the dev MDE next to the brackets.
+- Verify the 10/20-day target histories of Narayana Gowda et al. in the full text.
 - Read the full texts of STDeepSeek and Bao et al. 2026 if library access becomes available.
 
 ---
@@ -383,3 +388,4 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 - Bouthillier et al. 2021, MLSys, arXiv 2103.03098
 - UrbanEV: Li et al. 2025, Scientific Data, doi:10.1038/s41597-025-04874-4
 - CHARGED: Guo et al. 2025, Scientific Data, doi:10.1038/s41597-025-05584-7
+
