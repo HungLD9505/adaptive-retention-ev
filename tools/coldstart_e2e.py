@@ -253,7 +253,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg["datasets"] = {d: cfg["datasets"][d] for d in args.datasets}
         overrides["datasets"] = args.datasets
     version = code_version()
-    run_id = f"coldstart-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{version['commit'][:7]}"
+    stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    seeds = "-".join(str(x) for x in cfg["seeds"])
+    run_id = f"coldstart-{stamp}-{version['commit'][:7]}-s{seeds}"
     run_dir = Path(args.out) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     started = time.time()
@@ -289,7 +291,9 @@ def main(argv: list[str] | None = None) -> int:
             "platform": platform.platform(),
             "torch": torch.__version__,
             "device": args.device,
-            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+            "gpu": torch.cuda.get_device_name(args.device)
+            if args.device.startswith("cuda")
+            else None,
             "seconds": round(time.time() - started, 1),
         },
         "datasets": {
