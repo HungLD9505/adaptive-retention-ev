@@ -340,7 +340,8 @@ def report(
         "## Gates (never require a method to win)",
         md(gate),
         "",
-        "## Declared contrasts (effect = Hodges-Lehmann % change of A vs B; negative = A better)",
+        "## Declared contrasts (effect = median per-station % change of A vs B, sign test; "
+        "negative = A better; HL and Wilcoxon in hl_* / wilcoxon_* columns)",
         "CI: exact Wilcoxon C_alpha for n <= 50, normal approximation with continuity correction"
         " above. symmetry_p: Miao-Gel-Gastwirth test of symmetry of the per-station log ratios;"
         " sign_p and sign_ci: sign test and order-statistic CI for the median (fallback, #139 §12).",

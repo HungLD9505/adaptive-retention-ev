@@ -17,7 +17,7 @@ The objective is the mean per-station log(MAE / MAE_M1) over k in {2, 7, 28}. Lo
 
 - The settings are in `configs/coldstart/tuned-settings-v1.json` (commit 557e9e6). Run IDs and
   manifest hashes are recorded in that file.
-- The CHARGED M3 GRU run used commit cc1b479. The later backbone fix only affects non-GRU M3.
+- The CHARGED M3 GRU run used commit 23c9700 (notebook pinned at cc1b479, which cloned the branch head at the time). The later backbone fix only affects non-GRU M3.
 - The tune runs are kept outside git in `TFL-EV-runs/tune_*`. They were assembled for
   selection in `TFL-EV-runs/select-v1`.
 
@@ -46,9 +46,13 @@ Observations. These are dev-only and descriptive; nothing here is claimed for th
 - **M11 vs M7:** Chronos-2 zero-shot (M11) beats M7 by about 4.4–4.7% at every k.
 - **M8 vs M7:** L2-SP at the one-SE λ* (M8) is 0.6–1.5% worse than M7. Small λ matches M7, and
   larger λ moves monotonically toward frozen (M5).
-- **Gate 2 (high end):** at λ = 10^6, L2-SP and M5 agree to three decimals, but the sign-test CI
-  excludes 0 (about 0.05%). With 285 stations, "indistinguishable" by CI is very strict. This is
-  recorded as a finding; the method is not changed.
+- **Gate 2 (high end):** at λ = 10^6, L2-SP and M5 agree to three decimals and per-station
+  differences are below 0.01% for 90% of stations, but L2-SP is very slightly lower at most
+  stations (e.g. seed 0, k = 56: 90 above, 188 below), so the sign-test CI excludes 0. With 285
+  stations, "indistinguishable" by CI is very strict. This is recorded as a finding; the method
+  is not changed.
+- **Crossed brackets:** in 3 of 21 (seed, k) cases j_lo > j_hi; the code sorts the ends before
+  building the grid. Documented in the thesis for team review.
 - **Gate 1:** fails at k = 4 (M5 vs M7 not distinguishable).
 
 ## dev-v3 CHARGED: in progress
