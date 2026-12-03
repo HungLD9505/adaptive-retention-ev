@@ -133,3 +133,18 @@ self-contained per seed.
 
 The decision on 2026-12-03 was to keep the declared 5 final seeds and all dev and final stations.
 More GPUs or k-group splitting are preferred over cutting the budget.
+
+### Update 06:25 +07 (before the laptop is closed)
+
+- Kaggle seeds 0 and 2 are running (about 4 h 05 min in), with an expected finish of about 11:15.
+  Their outputs are `runs_charged_v3_s0.zip` in the Output tab of `notebook3b363d7c82` and
+  `runs_charged_v3_s2.zip` in the Output tab of `kaggle-u12` v4. Download both and unzip them
+  into `TFL-EV-runs/`.
+- Seed 1 is not running. Colab reported "cannot connect to GPU" for all accounts up to 05:55.
+- **Next steps on resume:**
+  1. If a Kaggle slot is free, open the draft `notebook16a6a4664b` and use Save Version → Save &
+     Run All (GPU T4 x2, seed 1).
+  2. Otherwise, if Colab GPUs are back, run the `v3-kgroups/*_s1_*` notebooks (one per account),
+     then `*_s1_m9`.
+  3. When all six dev-v3 runs exist, follow "After all six dev-v3 runs are in" above.
+- No Colab runtime holds unsaved work, so closing the laptop loses nothing.
