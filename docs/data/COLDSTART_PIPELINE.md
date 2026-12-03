@@ -18,8 +18,9 @@ method row is scored on the same dev stations, days and hours.
 | `tools/coldstart_tune.py` | TPE tuning of one row's training settings on dev tuning stations | rule 4 |
 | `tools/coldstart_select_settings.py` | Backbone per dataset from tune runs (row M7, tie rule dlinear < gru < lstm) plus M3's own settings on that backbone → `tuned-settings-<tag>.json` | eq. (4) |
 | `tools/coldstart_inputs.py` | Per-dataset settings merge (`train_from`), dev lambda*(k) pooled over dev runs | eq. (11), M8′ |
-| `tools/coldstart_lock.py` | Fills dev lambda* into the final config and writes the lock file; guard for `--role final` | rule 5, §8 |
-| `tools/make_job_notebooks.py` | Generates Colab job notebooks (one per dataset × seed group) | — |
+| `tools/coldstart_lock.py` | Proposes the fixed final lambda grid and fills dev lambda* into the final config, writes the lock file; guard for `--role final` | rule 5, §8 |
+| `tools/coldstart_chronos_cache.py` | Optional cache of M11 (Chronos-2) forecasts shared by jobs, keyed by an input hash | §4 |
+| `tools/make_job_notebooks.py` | Generates Colab and Kaggle (T4 x2) job notebooks (one per dataset × seed group) | — |
 
 ## Running
 
@@ -33,6 +34,18 @@ python -m tools.coldstart_analyze --run <run dir> [<run dir> ...] --out <analysi
 `--seeds` and `--datasets` split the work across machines; they are recorded in the manifest
 as `cli_overrides`. Each run writes a new directory `coldstart-<UTC>-<commit>-s<seeds>` and never
 overwrites another. GPU notebooks for Colab and Kaggle are in `notebooks/coldstart_jobs/`.
+
+M11 (Chronos-2) does not depend on the seed: `replay_chronos` uses the median of Chronos-2's
+quantile head (`predict_quantiles`), a direct quantile forecast with no sampling. A run therefore
+forecasts it once per (dataset, k), with its first seed, and only that seed has M11 rows (the
+analysis averages seeds per station, so identical copies from other jobs do not change it).
+`--chronos-cache <dir>` lets separate jobs share these forecasts: each (dataset, k) is stored as
+`<dataset>_<key>.npy`, where the key is the SHA-256 of the scored stations' values (with dtype
+and shape), t0, k, the number of eval days, the model name and the predict batch size. A job
+reads an entry with a matching key instead of forecasting; the manifest records `chronos_cache`
+and, per dataset and k, the key and whether the cache was `off`, `hit` or `stored`. GPU kernels
+are not bit-reproducible across devices, so a cache hit may differ in the last float bits from
+a fresh forecast on another GPU; within one shared cache every job uses the same numbers.
 
 ## Recorded per run
 
@@ -72,6 +85,15 @@ pretraining loss curve.
 4. Fill `configs/coldstart/e2e-final-v1.json` (template, `"locked": false`, seeds 0-4):
    `train_from`, `lambda_grid` (declared from the dev lambda curves) and
    `python -m tools.coldstart_lock fill-lambda --config ... --manifests <dev-v3 manifests>`.
+   `python -m tools.coldstart_lock propose-grid --config ... --manifests <dev-v3 manifests>`
+   prints the grid and its provenance; `--write` stores it as `lambda_grid` (plus
+   `lambda_grid_source`) in the unlocked config. Rule: one point per integer decade, 10^j for every
+   j from the smallest dev `j_lo` to the largest dev `j_hi` of each dataset (over all dev seeds
+   and k; an overlapping bracket counts by its sorted ends), the union over datasets, plus the
+   decade of every dev lambda* rounded half up. The grid is shared by both datasets because the
+   config has one `lambda_grid`. On final it only defines the M10 oracle candidates (this grid
+   plus M8 at the locked dev lambda*) and the final lambda curve; M8 and M9 never use it. It
+   refuses manifests that are not dev runs or have no bracket records (`j_lo`, `j_hi`).
    Set `"locked": true`, commit, then `python -m tools.coldstart_lock lock --config ...` and commit
    `configs/coldstart/locks/<stem>.lock.json`.
 5. `python -m tools.coldstart_e2e --config configs/coldstart/e2e-final-v1.json --role final ...`
@@ -82,3 +104,12 @@ pretraining loss curve.
    lambda with the lowest mean log relative MAE: a reference ceiling, never used to choose), and
    names runs `final-...`. A (dataset, seed) that already has a final run under the same `--out`
    is refused; jobs split over machines should share one output root.
+6. Final notebooks: `python -m tools.make_job_notebooks --config configs/coldstart/e2e-final-v1.json
+   --role final --datasets urbanev charged --seeds 0 1 2 3 4 --branch <branch> --out-dir
+   notebooks/coldstart_jobs/final` (Colab, one seed per job) and the same with `--platform kaggle`
+   (T4 x2, two seeds per job in parallel, one per GPU). Final notebooks add `--role final` and
+   `--chronos-cache`; Colab writes the run directory to `MyDrive/TFL-EV-runs/final-runs` so the
+   repeat guard and the Chronos cache are shared by jobs of one Google account. Jobs on other
+   accounts or on Kaggle are not visible to that guard: assign each (dataset, seed) to exactly one
+   job, and `tools/coldstart_analyze.py` refuses duplicate (dataset, station, k, method, seed)
+   rows when results are combined.
