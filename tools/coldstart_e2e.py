@@ -60,6 +60,23 @@ def city_calendars(panel: D.Panel, days: int) -> np.ndarray:
     return np.stack([tables[c] for c in panel.cities])
 
 
+def k_inputs(
+    flat: np.ndarray, calendars: np.ndarray, t0: int, k: int, eval_days: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Series scaled by the k prefix days (eq. 2), its calendar and the scale, from T0-k."""
+    lo, hi = (t0 - k) * D.HOURS, (t0 + eval_days) * D.HOURS
+    scale = R.mean_abs_scale(flat[:, lo : t0 * D.HOURS])
+    return flat[:, lo:hi] / scale[:, None], calendars[:, lo:hi], scale
+
+
+def source_inputs(
+    flat: np.ndarray, calendars: np.ndarray, source_mask: np.ndarray, t0: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-T0 source series, each scaled by its own mean |y|, and their calendars."""
+    values = flat[source_mask, : t0 * D.HOURS]
+    return values / R.mean_abs_scale(values)[:, None], calendars[source_mask, : t0 * D.HOURS]
+
+
 def cohort(
     panel: D.Panel, salt: str, forced: set[str], dev_subset: int
 ) -> tuple[dict, np.ndarray, np.ndarray]:
@@ -101,10 +118,7 @@ def run_dataset(
     flat = panel.values.reshape(len(panel.keys), -1)
     settings = R.TrainSettings(**cfg["train"])
 
-    src_values = flat[source_mask, : t0 * D.HOURS]
-    src_scale = R.mean_abs_scale(src_values)
-    src_series = src_values / src_scale[:, None]
-    src_cal = calendars[source_mask, : t0 * D.HOURS]
+    src_series, src_cal = source_inputs(flat, calendars, source_mask, t0)
 
     ev = panel.subset(eval_mask)
     ev_cal = calendars[eval_mask]
@@ -126,10 +140,7 @@ def run_dataset(
         pretrain_log[seed] = losses
         stage_one: dict[int, dict[str, np.ndarray]] = {}
         for k in cfg["k_grid"]:
-            lo, hi = (t0 - k) * D.HOURS, (t0 + eval_days) * D.HOURS
-            scale = R.mean_abs_scale(ev_flat[:, (t0 - k) * D.HOURS : t0 * D.HOURS])
-            series = ev_flat[:, lo:hi] / scale[:, None]
-            cal = ev_cal[:, lo:hi]
+            series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
             preds = R.replay_naive(ev.values, t0, k, eval_days)
             if chronos is not None and seed == cfg["seeds"][0]:
                 chronos_started = time.time()
@@ -169,12 +180,11 @@ def run_dataset(
             )
         schedule = tuple((float(np.log(k)), float(np.log(lam_star[k]))) for k in sorted(lam_star))
         for k in cfg["k_grid"]:
-            lo, hi = (t0 - k) * D.HOURS, (t0 + eval_days) * D.HOURS
-            scale = R.mean_abs_scale(ev_flat[:, (t0 - k) * D.HOURS : t0 * D.HOURS])
+            series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
             m9 = R.replay_neural(
                 [R.Variant("M9", "source", schedule=schedule)],
-                ev_flat[:, lo:hi] / scale[:, None],
-                ev_cal[:, lo:hi],
+                series,
+                cal,
                 scale,
                 k,
                 eval_days,
