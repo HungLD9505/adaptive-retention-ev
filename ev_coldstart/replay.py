@@ -29,6 +29,7 @@ class TrainSettings:
     initial_steps: int
     daily_steps: int
     chunk_size: int
+    amp: bool = False  # fp16 autocast for the forward pass on CUDA (declared in the config)
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,8 @@ def pretrain_source(
     for value in params.values():
         value.requires_grad_(True)
     optimizer = _adam(params, settings.lr, device)
+    amp = _amp_on(settings, device)
+    scaler = torch.amp.GradScaler("cuda", enabled=amp)
     data = torch.tensor(series, device=device)
     cal = torch.tensor(calendar, device=device)
     n, length = data.shape
@@ -101,17 +104,29 @@ def pretrain_source(
         inputs = torch.stack([filled[:, :HOURS], present[:, :HOURS].float()], dim=-1)
         target, mask = filled[:, HOURS:], present[:, HOURS:].float()
         z = cal[rows, starts + HOURS]
-        prediction = forward(params, inputs.reshape(1, batch, HOURS, 2), z.reshape(1, batch, -1))
+        with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+            prediction = forward(
+                params, inputs.reshape(1, batch, HOURS, 2), z.reshape(1, batch, -1)
+            )
         loss = l1_per_station(
-            prediction, target.reshape(1, batch, HOURS), mask.reshape(1, batch, HOURS)
+            prediction.float(), target.reshape(1, batch, HOURS), mask.reshape(1, batch, HOURS)
         ).sum()
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+        _backward_step(loss, optimizer, scaler)
         if step % 100 == 0 or step == steps - 1:
             losses.append(float(loss))
             LOGGER.info("pretrain step %d loss %.4f", step, float(loss))
     return {k: v.detach() for k, v in params.items()}, losses
+
+
+def _amp_on(settings: TrainSettings, device: str) -> bool:
+    return settings.amp and str(device).startswith("cuda")
+
+
+def _backward_step(loss, optimizer, scaler) -> None:
+    optimizer.zero_grad()
+    scaler.scale(loss).backward()
+    scaler.step(optimizer)
+    scaler.update()
 
 
 def _adam(params: Params, lr: float, device: str) -> torch.optim.Adam:
@@ -120,7 +135,7 @@ def _adam(params: Params, lr: float, device: str) -> torch.optim.Adam:
 
 
 def _train(
-    params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng, local
+    params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng, local, scaler
 ):
     """local[row] = index of the row's station inside the chunk; its variants share windows."""
     pairs = available - WINDOW + 1
@@ -131,12 +146,12 @@ def _train(
         draw = torch.randint(0, pairs, (stations, settings.batch_windows), generator=rng)
         starts = draw.to(series.device)[local]
         inputs, z, target, mask = _windows(series[:, :available], calendar[:, :available], starts)
-        loss = l1_per_station(forward(params, inputs, z), target, mask)
+        with torch.autocast("cuda", dtype=torch.float16, enabled=scaler.is_enabled()):
+            prediction = forward(params, inputs, z)
+        loss = l1_per_station(prediction.float(), target, mask)
         if anchor is not None:
             loss = loss + lam * l2_sp(params, anchor)
-        optimizer.zero_grad()
-        loss.sum().backward()
-        optimizer.step()
+        _backward_step(loss.sum(), optimizer, scaler)
 
 
 def replay_neural(
@@ -176,6 +191,7 @@ def replay_neural(
         anchor = {name: value.detach() for name, value in from_source.items()}
         trains = torch.tensor([v.trains for v, _ in chunk], device=device, dtype=torch.float32)
         optimizer = _adam(params, settings.lr, device)
+        scaler = torch.amp.GradScaler("cuda", enabled=_amp_on(settings, device))
         rng = torch.Generator().manual_seed(seed * 7919 + k * 101 + start)
         frozen_rows = not bool(trains.all())
         adapted = False
@@ -209,6 +225,7 @@ def replay_neural(
                     optimizer,
                     rng,
                     local,
+                    scaler,
                 )
                 adapted = True
                 if before is not None:
