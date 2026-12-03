@@ -31,6 +31,25 @@ flowchart TB
   E --> Q["RQ1 · RQ2 · RQ3 contrasts"]
 ```
 
+## Summary (one page)
+
+- **Task.** Forecast the next day's 24 hourly kWh values for a charging station that has only $k$ days of its own data, with $k$ from 1 to 56.
+- **Question.** Which pretrained knowledge should a new station use, and how far should fine-tuning move away from it?
+  - **RQ1.** With $k$ days, which works best: seasonal naive, target-only, transfer from same-city stations, or zero-shot Chronos-2?
+  - **RQ2.** How strongly should a transferred model stay near its source? Should that change as data accumulate (the "adaptive" part)?
+  - **RQ3.** Does the same retention help when fine-tuning Chronos-2?
+- **One experiment.**
+  - 12 methods run on the same stations, the same days and the same metric.
+  - Settings are chosen on dev stations. The final run happens once.
+  - Each RQ is a comparison between rows of one results table.
+- **Relation to the old work.** The idea and the data pipeline are kept. The controller, fusion and hand-set constants are removed. Added: naive baselines, Chronos-2, documented search procedures and standard statistics.
+- **Why the design is credible.** It follows standard forecasting evaluation practice (Section 1c).
+- **What is not claimed.** No new architecture. No result is known yet, and some answers may be negative.
+
+Status: locked by the team on 3 Dec 2026. No code or data has changed yet. Docs PR: #140. This work does not build on the old Final, issue99 or issue119 results, and does not depend on #137.
+
+---
+
 ## 1. Why the old experiments cannot be reused
 
 Each point comes from the team's audit of the code, the runs and the processed data:
@@ -93,6 +112,21 @@ All CHARGED rows are marked valid. The publisher reports interpolating about 11.
 - Gates 1–2 and MDE reporting, Eq. (26).
 - Batched multi-station training for compute.
 - Holiday calendars.
+
+---
+
+## 1c. The evaluation design follows standard practice
+
+| Practice | Used by | Here |
+|---|---|---|
+| All methods scored on the same test set | M4 competition (Makridakis et al., IJF 2020); GIFT-Eval (Aksu et al. 2024) | One experiment, same cells for every row |
+| Errors expressed relative to a naive forecast, aggregated with a geometric mean | M4 (relative to Naive2); GIFT-Eval (relative to seasonal naive, geometric mean) | Eqs. (20)–(21). The denominator is out-of-sample naive MAE (Davydenko & Fildes 2013), because 1–56 days are too short for in-sample MASE |
+| Strong simple baselines, no leakage, statistical testing | Hewamalage, Ackermann & Bergmeir, DMKD 2023 | Naive rows M1–M2, the $T_0$ boundary, Wilcoxon and Holm |
+| Wilcoxon test across units | Demšar, JMLR 2006 | Eq. (24) |
+| Tuning kept separate from the test data | Cawley & Talbot, JMLR 2010 | Dev for all choices, final run once |
+| Pretraining data checked against the test data | Chronos-2 paper (2025) | No EV data found in the Chronos-2 or TTM pretraining lists |
+
+Two differences from these benchmarks: the naive denominator is out-of-sample (explained above), and the contrasts are declared before the final run.
 
 ---
 
@@ -182,6 +216,9 @@ No row is required to win. The frozen and zero-shot rows are part of the compari
 
 ---
 
+<details>
+<summary><b>6. Formulas (26 equations, with sources)</b></summary>
+
 ## 6. Formulas
 
 Tags: **[Ref]** cited source · **[Data]** follows from the data or the task · **[Conv]** convention · **[Ours]** a declared design choice.
@@ -244,7 +281,12 @@ No resampling constant is needed.
 - (26) Minimum detectable effect [Ref: Cohen 1988, power 0.80]:
 $$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\frac{\sigma_\ell}{\sqrt S}$$
 
+</details>
+
 ---
+
+<details>
+<summary><b>7. Register of numbers without a direct reference</b></summary>
 
 ## 7. Register of numbers without a direct reference
 
@@ -258,6 +300,8 @@ $$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\frac{\sigma_\ell}{\sqrt S}$$
 | Compute budget | 5 seeds, 4 λ points per decade, TPE trial count, dev search subset, RQ3 subset | Declared, as the NeurIPS checklist asks. A sensitivity check on dev (for example 3 vs 5 seeds, 4 vs 8 points per decade) will be reported. If conclusions change, that is reported as a limitation |
 | Convention | 95% level, 80% power | Fisher 1925; Cohen 1988 |
 | Removed | Every old unsourced constant from Section 1 | — |
+
+</details>
 
 ---
 
@@ -298,6 +342,9 @@ The novelty is empirical. No new architecture is claimed. M9 is the only new pro
 
 ---
 
+<details>
+<summary><b>11. Compute plan</b></summary>
+
 ## 11. Compute plan (rough estimates, to be measured in P2)
 
 Free GPUs are Kaggle (currently about 30 GPU-h per week for each team member's own account) and Colab. Planned work:
@@ -313,6 +360,8 @@ Free GPUs are Kaggle (currently about 30 GPU-h per week for each team member's o
 Total is about 40–70 GPU-h. The runs are split across team accounts, and each part is saved under its own run ID.
 
 If the measured cost is too high, reduce in this order: seeds 5 → 3, then $k$ to {1, 2, 7, 28, 56}, then a final subset sized by MDE. Every reduction is declared. RQ3 runs last. If time runs out, the thesis stands on RQ1 and RQ2.
+
+</details>
 
 ---
 
@@ -343,6 +392,9 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 - Read the full texts of STDeepSeek and Bao et al. 2026 if library access becomes available.
 
 ---
+
+<details>
+<summary><b>References</b></summary>
 
 ## References
 
@@ -386,6 +438,11 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 - Cohen 1988
 - Fisher 1925
 - Bouthillier et al. 2021, MLSys, arXiv 2103.03098
+- Makridakis, Spiliotis, Assimakopoulos 2020, The M4 Competition, IJF 36(1)
+- Aksu et al. 2024, GIFT-Eval, arXiv 2410.10393
+- Hewamalage, Ackermann, Bergmeir 2023, DMKD 37:788–832, doi:10.1007/s10618-022-00894-5
+- Cawley & Talbot 2010, JMLR 11:2079–2107
 - UrbanEV: Li et al. 2025, Scientific Data, doi:10.1038/s41597-025-04874-4
 - CHARGED: Guo et al. 2025, Scientific Data, doi:10.1038/s41597-025-05584-7
 
+</details>
