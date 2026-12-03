@@ -16,6 +16,8 @@ def station_mae(
     prediction: np.ndarray, values: np.ndarray, mask: np.ndarray, t0: int
 ) -> np.ndarray:
     actual = values[:, t0 : t0 + mask.shape[1]]
+    if not np.isfinite(prediction[mask]).all():
+        raise ValueError("non-finite forecast on a scored cell")
     error = np.where(mask, np.abs(np.nan_to_num(prediction) - np.nan_to_num(actual)), 0.0)
     return error.sum(axis=(1, 2)) / mask.sum(axis=(1, 2))
 
@@ -30,6 +32,8 @@ def one_se_lambda(log_rel_by_lambda: dict[float, np.ndarray]) -> tuple[float, fl
     means = {lam: float(np.mean(log_rel_by_lambda[lam])) for lam in lambdas}
     best = min(lambdas, key=lambda lam: means[lam])
     values = log_rel_by_lambda[best]
+    if len(values) < 2:
+        return best, best
     se = float(np.std(values, ddof=1) / np.sqrt(len(values)))
     chosen = max(lam for lam in lambdas if means[lam] <= means[best] + se)
     return chosen, best
@@ -47,7 +51,7 @@ def hodges_lehmann(log_ratio: np.ndarray, alpha: float = 0.05) -> dict:
     total = n * (n + 1) // 2
     # Normal approximation to the Wilcoxon critical value (exact tables for small n are a P2 item).
     z = stats.norm.ppf(1 - alpha / 2)
-    c = int(np.floor(total / 2 - z * np.sqrt(n * (n + 1) * (2 * n + 1) / 24)))
+    c = int(np.floor(total / 2 + 0.5 - z * np.sqrt(n * (n + 1) * (2 * n + 1) / 24))) + 1
     c = max(c, 1)
     low, high = walsh[c - 1], walsh[total - c]
     p = float(stats.wilcoxon(x).pvalue) if np.any(x != 0) else 1.0

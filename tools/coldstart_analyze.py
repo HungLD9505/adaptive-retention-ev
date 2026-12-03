@@ -191,8 +191,8 @@ def rq3(station: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
                 if len(sub) < 10:
                     continue
                 rho = stats.spearmanr(sub[feature], sub[gain])
-                low, high = sub[feature].quantile([1 / 3, 2 / 3])
-                bottom, top = sub[sub[feature] <= low][gain], sub[sub[feature] >= high][gain]
+                tertile = pd.qcut(sub[feature].rank(method="first"), 3, labels=False)
+                bottom, top = sub[tertile == 0][gain], sub[tertile == 2][gain]
                 rank_sum = (
                     stats.mannwhitneyu(top, bottom).pvalue if len(top) and len(bottom) else np.nan
                 )

@@ -49,26 +49,23 @@ def broadcast(params: Params, stations: int) -> Params:
 
 def forward(params: Params, inputs: torch.Tensor, calendar: torch.Tensor) -> torch.Tensor:
     """inputs [S, N, 24, 2], calendar [S, N, 32] -> scaled forecast [S, N, 24]."""
-    s, n = inputs.shape[:2]
+    s, n, steps, features = inputs.shape
     hidden_size = params["w_hidden"].shape[1]
-    gates_x = (
-        torch.einsum("sntf,sfg->sntg", inputs, params["w_input"]) + params["b_input"][:, None, None]
-    )
+    gates_x = torch.baddbmm(
+        params["b_input"][:, None], inputs.reshape(s, n * steps, features), params["w_input"]
+    ).reshape(s, n, steps, -1)
     state = inputs.new_zeros(s, n, hidden_size)
-    for t in range(inputs.shape[2]):
-        gx = gates_x[:, :, t]
-        gh = torch.einsum("snh,shg->sng", state, params["w_hidden"]) + params["b_hidden"][:, None]
-        rx, zx, nx = gx.chunk(3, dim=-1)
+    for t in range(steps):
+        gh = torch.baddbmm(params["b_hidden"][:, None], state, params["w_hidden"])
+        rx, zx, nx = gates_x[:, :, t].chunk(3, dim=-1)
         rh, zh, nh = gh.chunk(3, dim=-1)
         reset = torch.sigmoid(rx + rh)
         update = torch.sigmoid(zx + zh)
         candidate = torch.tanh(nx + reset * nh)
-        state = (1 - update) * candidate + update * state
-    features = torch.cat([state, calendar], dim=-1)
-    hidden = torch.relu(
-        torch.einsum("snf,sfm->snm", features, params["w_head1"]) + params["b_head1"][:, None]
-    )
-    return torch.einsum("snm,smo->sno", hidden, params["w_head2"]) + params["b_head2"][:, None]
+        state = candidate + update * (state - candidate)
+    features_out = torch.cat([state, calendar], dim=-1)
+    hidden = torch.relu(torch.baddbmm(params["b_head1"][:, None], features_out, params["w_head1"]))
+    return torch.baddbmm(params["b_head2"][:, None], hidden, params["w_head2"])
 
 
 def l1_per_station(

@@ -85,7 +85,7 @@ def pretrain_source(
     params = init_params(1, settings.hidden, settings.head, generator, device)
     for value in params.values():
         value.requires_grad_(True)
-    optimizer = torch.optim.Adam(params.values(), lr=settings.lr)
+    optimizer = _adam(params, settings.lr, device)
     data = torch.tensor(series, device=device)
     cal = torch.tensor(calendar, device=device)
     n, length = data.shape
@@ -94,7 +94,13 @@ def pretrain_source(
     for step in range(steps):
         rows = torch.randint(0, n, (batch,), generator=rng).to(device)
         starts = torch.randint(0, length - WINDOW + 1, (batch,), generator=rng).to(device)
-        inputs, z, target, mask = _windows(data[rows], cal[rows], starts[:, None])
+        offsets = starts[:, None] + torch.arange(WINDOW, device=device)
+        window = data[rows[:, None], offsets]
+        present = torch.isfinite(window)
+        filled = torch.nan_to_num(window, nan=0.0)
+        inputs = torch.stack([filled[:, :HOURS], present[:, :HOURS].float()], dim=-1)
+        target, mask = filled[:, HOURS:], present[:, HOURS:].float()
+        z = cal[rows, starts + HOURS]
         prediction = forward(params, inputs.reshape(1, batch, HOURS, 2), z.reshape(1, batch, -1))
         loss = l1_per_station(
             prediction, target.reshape(1, batch, HOURS), mask.reshape(1, batch, HOURS)
@@ -108,15 +114,22 @@ def pretrain_source(
     return {k: v.detach() for k, v in params.items()}, losses
 
 
-def _train(params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng):
+def _adam(params: Params, lr: float, device: str) -> torch.optim.Adam:
+    fused = str(device).startswith("cuda")
+    return torch.optim.Adam(params.values(), lr=lr, fused=fused)
+
+
+def _train(
+    params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng, local
+):
+    """local[row] = index of the row's station inside the chunk; its variants share windows."""
     pairs = available - WINDOW + 1
     if pairs <= 0 or steps <= 0:
         return
-    s = series.shape[0]
+    stations = int(local.max()) + 1
     for _ in range(steps):
-        starts = torch.randint(0, pairs, (s, settings.batch_windows), generator=rng).to(
-            series.device
-        )
+        draw = torch.randint(0, pairs, (stations, settings.batch_windows), generator=rng)
+        starts = draw.to(series.device)[local]
         inputs, z, target, mask = _windows(series[:, :available], calendar[:, :available], starts)
         loss = l1_per_station(forward(params, inputs, z), target, mask)
         if anchor is not None:
@@ -140,11 +153,13 @@ def replay_neural(
 ) -> dict[str, np.ndarray]:
     """Replay every variant on S stations. series [S, (k+E)*24] scaled from T0-k; returns kWh [S, E, 24]."""
     s = series.shape[0]
-    jobs = [(v, i) for v in variants for i in range(s)]
+    jobs = [(v, i) for i in range(s) for v in variants]
     out = {v.name: np.zeros((s, eval_days, HOURS), dtype=np.float32) for v in variants}
-    for start in range(0, len(jobs), settings.chunk_size):
-        chunk = jobs[start : start + settings.chunk_size]
+    chunk_size = max(1, settings.chunk_size // len(variants)) * len(variants)
+    for start in range(0, len(jobs), chunk_size):
+        chunk = jobs[start : start + chunk_size]
         rows = torch.tensor([i for _, i in chunk], device=device)
+        local = rows - rows.min()
         data = torch.tensor(series, device=device)[rows]
         cal = torch.tensor(calendar, device=device)[rows]
         c = torch.tensor(scale, device=device)[rows]
@@ -160,29 +175,47 @@ def replay_neural(
             )
         anchor = {name: value.detach() for name, value in from_source.items()}
         trains = torch.tensor([v.trains for v, _ in chunk], device=device, dtype=torch.float32)
-        optimizer = torch.optim.Adam(params.values(), lr=settings.lr)
-        rng = torch.Generator().manual_seed(seed * 7919 + k)
+        optimizer = _adam(params, settings.lr, device)
+        rng = torch.Generator().manual_seed(seed * 7919 + k * 101 + start)
+        frozen_rows = not bool(trains.all())
+        adapted = False
         chunk_started = time.time()
         for day in range(eval_days):
             if day % 30 == 0:
                 LOGGER.info(
                     "k=%d chunk %d day %d/%d %.0fs",
                     k,
-                    start // settings.chunk_size + 1,
+                    start // chunk_size + 1,
                     day,
                     eval_days,
                     time.time() - chunk_started,
                 )
             available = (k + day) * HOURS
             lam = torch.tensor([v.lam_at(k + day) for v, _ in chunk], device=device)
-            steps = settings.initial_steps if day == 0 else settings.daily_steps
-            if bool(trains.any()):
-                before = {n: p.detach().clone() for n, p in params.items()}
-                _train(params, anchor, lam, data, cal, available, steps, settings, optimizer, rng)
-                with torch.no_grad():  # rows that never train (M5) keep their weights
-                    for n, p in params.items():
-                        keep = trains.view(-1, *[1] * (p.dim() - 1))
-                        p.copy_(keep * p + (1 - keep) * before[n])
+            has_pairs = available - WINDOW + 1 > 0
+            # The first day with training pairs gets the initial fit (k=1 has none on day 0).
+            steps = settings.daily_steps if adapted else settings.initial_steps
+            if bool(trains.any()) and has_pairs:
+                before = {n: p.detach().clone() for n, p in params.items()} if frozen_rows else None
+                _train(
+                    params,
+                    anchor,
+                    lam,
+                    data,
+                    cal,
+                    available,
+                    steps,
+                    settings,
+                    optimizer,
+                    rng,
+                    local,
+                )
+                adapted = True
+                if before is not None:
+                    with torch.no_grad():  # rows that never train (M5) keep their weights
+                        for n, p in params.items():
+                            keep = trains.view(-1, *[1] * (p.dim() - 1))
+                            p.copy_(keep * p + (1 - keep) * before[n])
             with torch.no_grad():
                 last = data[:, available - HOURS : available]
                 inputs = torch.stack(
@@ -196,8 +229,8 @@ def replay_neural(
         LOGGER.info(
             "k=%d chunk %d/%d done",
             k,
-            start // settings.chunk_size + 1,
-            -(-len(jobs) // settings.chunk_size),
+            start // chunk_size + 1,
+            -(-len(jobs) // chunk_size),
         )
     return out
 

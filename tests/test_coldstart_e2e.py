@@ -79,6 +79,16 @@ class DataTests(unittest.TestCase):
         chosen, best = one_se_lambda(grid)
         self.assertEqual(best, 0.1)
         self.assertEqual(chosen, 1.0)
+        # Exact Wilcoxon table: n=10, alpha=0.05 two-sided -> C_alpha = 9.
+        n10 = hodges_lehmann(np.linspace(-1, 1, 10))
+        walsh = np.sort(
+            [
+                (a + b) / 2
+                for i, a in enumerate(np.linspace(-1, 1, 10))
+                for b in np.linspace(-1, 1, 10)[i:]
+            ]
+        )
+        self.assertAlmostEqual(np.log1p(n10["ci_percent"][0] / 100), walsh[8])
         result = hodges_lehmann(np.array([-0.2, -0.1, -0.3, 0.05, -0.15, -0.25, -0.1, -0.05]))
         self.assertLess(result["hl_log"], 0)
 
