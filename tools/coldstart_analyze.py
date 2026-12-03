@@ -26,10 +26,12 @@ CONTRASTS = {
         ("M8", "M7"),
         ("M8", "M5"),
         ("M9", "M8"),
-        ("M8", "M10"),  # gap to the oracle reference; M10 exists only in final runs
         ("M8prime", "M8"),
         ("M8prime", "M7"),
     ],
+    # Gap to the oracle reference (M10 exists only in final runs). M10 is chosen on the scored
+    # final stations, so this contrast is descriptive and kept out of the RQ2 Holm family.
+    "RQ2_oracle": [("M8", "M10")],
 }
 FEATURES = ("mean", "cv", "zero_share", "profile_corr")
 SYMMETRY_ALPHA = 0.05  # level of the per-contrast symmetry diagnostic (#139 §12)

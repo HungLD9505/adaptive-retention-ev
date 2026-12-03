@@ -41,7 +41,8 @@ and the sign-test fallback: the sample median (`median_pct`), its order-statisti
 | Family | Contrasts (A vs B) |
 |---|---|
 | RQ1 | M7 vs M3 · M7 vs M1 · M7 vs M2 · M11 vs M1 · M7 vs M11 · M5 vs M7 |
-| RQ2 | M8 vs M7 · M8 vs M5 · M9 vs M8 · M8 vs M10 (gap to the oracle reference) · M8′ vs M8 · M8′ vs M7 |
+| RQ2 | M8 vs M7 · M8 vs M5 · M9 vs M8 · M8′ vs M8 · M8′ vs M7 |
+| RQ2_oracle | M8 vs M10 (gap to the oracle reference; descriptive, its own family: M10 is chosen on the scored final stations, so it never changes the RQ2 Holm adjustment) |
 
 M3 is undefined at $k=1$, so RQ1 contrasts involving M3 start at $k=2$.
 
