@@ -137,8 +137,8 @@ def symmetry_summary(con: pd.DataFrame) -> pd.DataFrame:
     summary = con.groupby(["dataset", "rq"]).agg(
         contrasts=("symmetry_rejected", "size"),
         symmetry_rejected=("symmetry_rejected", "sum"),
-        wilcoxon_holm_sig=("p_holm", lambda p: int((p < 0.05).sum())),
-        sign_holm_sig=("sign_p_holm", lambda p: int((p < 0.05).sum())),
+        sign_holm_sig=("p_holm", lambda p: int((p < 0.05).sum())),
+        wilcoxon_holm_sig=("wilcoxon_p_holm", lambda p: int((p < 0.05).sum())),
     )
     return summary.reset_index()
 

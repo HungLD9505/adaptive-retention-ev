@@ -35,8 +35,7 @@ with continuity correction. At $S=6$ the 95% CI is the full Walsh range. `contra
 Assumption diagnostics reported next to every contrast:
 the Miao-Gel-Gastwirth test of symmetry of $\ell_s$ (`symmetry_p`, `symmetry_rejected` at 0.05),
 and the sign-test fallback: the sample median (`median_pct`), its order-statistic 95% CI
-(`sign_ci_low_pct`, `sign_ci_high_pct`) and the sign-test p-value with Holm (`sign_p`,
-`sign_p_holm`). All CIs are written as two numeric columns.
+(`sign_ci_low_pct`, `sign_ci_high_pct`) and the sign-test p-value (`sign_p`; with Holm in `p_holm` since the sign test is primary). All CIs are written as two numeric columns.
 
 | Family | Contrasts (A vs B) |
 |---|---|
