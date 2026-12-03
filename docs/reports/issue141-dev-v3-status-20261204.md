@@ -69,6 +69,21 @@ The CHARGED dev pool has about 420 stations. One k takes about 75 min on a T4 (b
 GPU quotas: Colab accounts 2 and 4 (authuser=1, 3) reported "cannot connect to GPU backend"
 on 2026-12-03 evening. Kaggle had used 0.4 of 30 h this week.
 
+### Update 02:20 +07
+
+Both Kaggle jobs started at about 02:15. They are expected to finish at about 11:15; Kaggle runs
+them server-side, so closing the laptop does not stop them.
+
+- **Seed 0:** notebook `notebook3b363d7c82`.
+- **Seed 2:** `kaggle-u12` v4.
+
+The Kaggle jobs cloned the branch head `91900ed`, not `557e9e6`. `ev_coldstart/` is unchanged
+between the two. `tools/coldstart_e2e.py` gained the optional `--k-list`, `--m9-from` and
+`--chronos-cache` paths, which are not used by these full runs; the split equivalence test
+covers them. Each run records its own commit. Report the mix when the runs are combined.
+
+Seed 1 on Colab account 1 is still running: k = 2 at 02:10, about 3 h 40 min in.
+
 ## Recovery if a CHARGED seed is lost
 
 Use k-group jobs (commit 2962505, `--k-list` and `--m9-from`). Each job takes about 1 h, and the
