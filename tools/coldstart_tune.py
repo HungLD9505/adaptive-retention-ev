@@ -182,13 +182,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--row", required=True)
     parser.add_argument("--trials", type=int, required=True)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--backbone", help="Override train.backbone (recorded in the manifest)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     cfg = json.loads(Path(args.config).read_text())
+    if args.backbone:
+        cfg["train"] = {**cfg["train"], "backbone": args.backbone}
     version = C.code_version()
     stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
-    run_id = f"tune-{args.dataset}-{args.row}-{stamp}-{version['commit'][:7]}-s{args.seed}"
+    backbone = cfg["train"].get("backbone", "gru")
+    run_id = (
+        f"tune-{args.dataset}-{args.row}-{backbone}-{stamp}-{version['commit'][:7]}-s{args.seed}"
+    )
     run_dir = Path(args.out) / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     started = time.time()
