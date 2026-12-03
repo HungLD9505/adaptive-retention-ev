@@ -44,6 +44,7 @@ from ev_coldstart import data as D
 from ev_coldstart import evaluate as E
 from ev_coldstart import replay as R
 from tools import coldstart_lock as L
+from tools.coldstart_chronos_cache import cached_forecast, chronos_key
 from tools.coldstart_inputs import (  # noqa: F401 (re-exported for callers)
     cross_dataset_lambda,
     dataset_settings,
@@ -251,8 +252,13 @@ def run_dataset(
     chronos,
     cross_lambda: dict[int, float] | None = None,
     final_lambda: dict[int, float] | None = None,
+    chronos_cache: Path | None = None,
 ) -> dict:
-    """final_lambda (locked dev lambda*(k)) switches to the final role: all final stations."""
+    """final_lambda (locked dev lambda*(k)) switches to the final role: all final stations.
+
+    M11 (Chronos-2, seed-independent) is forecast once per k, with the first seed; chronos_cache
+    lets separate jobs share those forecasts (tools/coldstart_chronos_cache.py).
+    """
     spec = cfg["datasets"][dataset]
     search = None if final_lambda is not None else cfg.get("lambda_search")
     if search is not None and search.get("mode") != "bracket":
@@ -286,6 +292,7 @@ def run_dataset(
     rows = []
     lambda_table = []
     pretrain_log = {}
+    chronos_log = []
     for seed in cfg["seeds"]:
         source, losses = R.pretrain_source(
             src_series,
@@ -304,9 +311,16 @@ def run_dataset(
             preds = R.replay_naive(ev.values, t0, k, eval_days)
             if chronos is not None and seed == cfg["seeds"][0]:
                 chronos_started = time.time()
-                preds["M11"] = R.replay_chronos(
-                    chronos, ev.values, t0, k, eval_days, cfg["chronos"]["batch"]
+                batch = cfg["chronos"]["batch"]
+                key = chronos_key(ev.values, t0, k, eval_days, cfg["chronos"]["model"], batch)
+                preds["M11"], record = cached_forecast(
+                    chronos_cache,
+                    dataset,
+                    key,
+                    (len(ev.values), eval_days, D.HOURS),
+                    lambda: R.replay_chronos(chronos, ev.values, t0, k, eval_days, batch),
                 )
+                chronos_log.append({"k": k, **record})
                 LOGGER.info("%s k %d chronos %.0fs", dataset, k, time.time() - chronos_started)
             variants = [R.Variant("M5", "source", trains=False), R.Variant("M7", "source", 0.0)]
             if search is None:
@@ -425,6 +439,7 @@ def run_dataset(
         "rows": rows,
         "lambda": lambda_table,
         "pretrain_loss": pretrain_log,
+        "chronos": chronos_log,
     }
 
 
@@ -475,6 +490,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-root", default=str(ROOT))
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--no-chronos", action="store_true")
+    parser.add_argument(
+        "--chronos-cache", help="Folder of M11 forecasts shared by jobs, keyed by an input hash"
+    )
     parser.add_argument("--seeds", type=int, nargs="+", help="Override config seeds (recorded)")
     parser.add_argument("--datasets", nargs="+", help="Run only these datasets (recorded)")
     parser.add_argument(
@@ -557,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
             chronos,
             cross_lambda[d],
             final_lambda[d],
+            Path(args.chronos_cache) if args.chronos_cache else None,
         )
         for d in cfg["datasets"]
     }
@@ -575,6 +594,7 @@ def main(argv: list[str] | None = None) -> int:
         "config": cfg,
         "cli_overrides": overrides,
         "lambda_from": lambda_from,
+        "chronos_cache": args.chronos_cache,
         "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
         "code_version": version,
         "runtime": {
@@ -589,7 +609,15 @@ def main(argv: list[str] | None = None) -> int:
         },
         "datasets": {
             d: {
-                k: res[k] for k in ("counts", "settings", "input_sha256", "lambda", "pretrain_loss")
+                k: res[k]
+                for k in (
+                    "counts",
+                    "settings",
+                    "input_sha256",
+                    "lambda",
+                    "pretrain_loss",
+                    "chronos",
+                )
             }
             for d, res in results.items()
         },
