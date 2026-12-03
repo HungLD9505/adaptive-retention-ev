@@ -1,0 +1,219 @@
+"""Source pretraining and the prequential cold-start replay for every method row (#139 §4-5).
+
+Causality: at evaluation day tau the model has the k prefix days plus days 0..tau-1, it trains
+on exactly that, then forecasts day tau. Day tau's labels are only used from day tau+1 on.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+from ev_coldstart.model import Params, broadcast, forward, init_params, l1_per_station, l2_sp
+
+HOURS = 24
+WINDOW = 2 * HOURS
+LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TrainSettings:
+    hidden: int
+    head: int
+    lr: float
+    batch_windows: int
+    initial_steps: int
+    daily_steps: int
+    chunk_size: int
+
+
+@dataclass(frozen=True)
+class Variant:
+    """One neural row: initialisation and the lambda rule."""
+
+    name: str
+    init: str  # "random" (M3) or "source"
+    lam: float = 0.0
+    schedule: tuple[tuple[float, float], ...] | None = None  # M9: (log n_i, log lambda_i)
+    trains: bool = True
+
+    def lam_at(self, days: int) -> float:
+        if self.schedule is None:
+            return self.lam
+        xs = [p[0] for p in self.schedule]
+        ys = [p[1] for p in self.schedule]
+        return float(np.exp(np.interp(np.log(days), xs, ys)))  # clamps beyond the last k
+
+
+def mean_abs_scale(values: np.ndarray) -> np.ndarray:
+    """c_s = mean |y| over valid hours, 1 if zero or empty (#139 eq. 2)."""
+    flat = values.reshape(len(values), -1)
+    with np.errstate(all="ignore"):
+        scale = np.nanmean(np.abs(flat), axis=1)
+    scale[~(scale > 0)] = 1.0
+    return scale.astype(np.float32)
+
+
+def _windows(series: torch.Tensor, calendar: torch.Tensor, starts: torch.Tensor):
+    """Gather input/target windows: series [S, L], calendar [S, L, 32], starts [S, B]."""
+    offsets = starts[..., None] + torch.arange(WINDOW, device=series.device)
+    s = series.shape[0]
+    window = series.gather(1, offsets.reshape(s, -1)).reshape(*starts.shape, WINDOW)
+    present = torch.isfinite(window)
+    filled = torch.nan_to_num(window, nan=0.0)
+    inputs = torch.stack([filled[..., :HOURS], present[..., :HOURS].float()], dim=-1)
+    cal_index = (starts + HOURS)[..., None].expand(-1, -1, calendar.shape[-1])
+    cal = calendar.gather(1, cal_index)
+    return inputs, cal, filled[..., HOURS:], present[..., HOURS:].float()
+
+
+def pretrain_source(
+    series: np.ndarray,
+    calendar: np.ndarray,
+    settings: TrainSettings,
+    steps: int,
+    batch: int,
+    seed: int,
+    device: str,
+) -> tuple[Params, list[float]]:
+    """One shared model on all source stations, pre-T0 only. series [N, L] scaled, calendar [N, L, 32]."""
+    generator = torch.Generator().manual_seed(seed)
+    params = init_params(1, settings.hidden, settings.head, generator, device)
+    for value in params.values():
+        value.requires_grad_(True)
+    optimizer = torch.optim.Adam(params.values(), lr=settings.lr)
+    data = torch.tensor(series, device=device)
+    cal = torch.tensor(calendar, device=device)
+    n, length = data.shape
+    losses = []
+    rng = torch.Generator(device="cpu").manual_seed(seed + 1)
+    for step in range(steps):
+        rows = torch.randint(0, n, (batch,), generator=rng).to(device)
+        starts = torch.randint(0, length - WINDOW + 1, (batch,), generator=rng).to(device)
+        inputs, z, target, mask = _windows(data[rows], cal[rows], starts[:, None])
+        prediction = forward(params, inputs.reshape(1, batch, HOURS, 2), z.reshape(1, batch, -1))
+        loss = l1_per_station(
+            prediction, target.reshape(1, batch, HOURS), mask.reshape(1, batch, HOURS)
+        ).sum()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        if step % 100 == 0 or step == steps - 1:
+            losses.append(float(loss))
+            LOGGER.info("pretrain step %d loss %.4f", step, float(loss))
+    return {k: v.detach() for k, v in params.items()}, losses
+
+
+def _train(params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng):
+    pairs = available - WINDOW + 1
+    if pairs <= 0 or steps <= 0:
+        return
+    s = series.shape[0]
+    for _ in range(steps):
+        starts = torch.randint(0, pairs, (s, settings.batch_windows), generator=rng).to(
+            series.device
+        )
+        inputs, z, target, mask = _windows(series[:, :available], calendar[:, :available], starts)
+        loss = l1_per_station(forward(params, inputs, z), target, mask)
+        if anchor is not None:
+            loss = loss + lam * l2_sp(params, anchor)
+        optimizer.zero_grad()
+        loss.sum().backward()
+        optimizer.step()
+
+
+def replay_neural(
+    variants: list[Variant],
+    series: np.ndarray,
+    calendar: np.ndarray,
+    scale: np.ndarray,
+    k: int,
+    eval_days: int,
+    source: Params,
+    settings: TrainSettings,
+    seed: int,
+    device: str,
+) -> dict[str, np.ndarray]:
+    """Replay every variant on S stations. series [S, (k+E)*24] scaled from T0-k; returns kWh [S, E, 24]."""
+    s = series.shape[0]
+    jobs = [(v, i) for v in variants for i in range(s)]
+    out = {v.name: np.zeros((s, eval_days, HOURS), dtype=np.float32) for v in variants}
+    for start in range(0, len(jobs), settings.chunk_size):
+        chunk = jobs[start : start + settings.chunk_size]
+        rows = torch.tensor([i for _, i in chunk], device=device)
+        data = torch.tensor(series, device=device)[rows]
+        cal = torch.tensor(calendar, device=device)[rows]
+        c = torch.tensor(scale, device=device)[rows]
+        generator = torch.Generator().manual_seed(seed * 1009 + k)
+        random_init = init_params(len(chunk), settings.hidden, settings.head, generator, device)
+        from_source = broadcast(source, len(chunk))
+        is_random = torch.tensor([v.init == "random" for v, _ in chunk], device=device)
+        params = {}
+        for name in from_source:
+            pick = is_random.view(-1, *[1] * (from_source[name].dim() - 1))
+            params[name] = (
+                torch.where(pick, random_init[name], from_source[name]).clone().requires_grad_(True)
+            )
+        anchor = {name: value.detach() for name, value in from_source.items()}
+        trains = torch.tensor([v.trains for v, _ in chunk], device=device, dtype=torch.float32)
+        optimizer = torch.optim.Adam(params.values(), lr=settings.lr)
+        rng = torch.Generator().manual_seed(seed * 7919 + k)
+        for day in range(eval_days):
+            available = (k + day) * HOURS
+            lam = torch.tensor([v.lam_at(k + day) for v, _ in chunk], device=device)
+            steps = settings.initial_steps if day == 0 else settings.daily_steps
+            if bool(trains.any()):
+                before = {n: p.detach().clone() for n, p in params.items()}
+                _train(params, anchor, lam, data, cal, available, steps, settings, optimizer, rng)
+                with torch.no_grad():  # rows that never train (M5) keep their weights
+                    for n, p in params.items():
+                        keep = trains.view(-1, *[1] * (p.dim() - 1))
+                        p.copy_(keep * p + (1 - keep) * before[n])
+            with torch.no_grad():
+                last = data[:, available - HOURS : available]
+                inputs = torch.stack(
+                    [torch.nan_to_num(last, nan=0.0), torch.isfinite(last).float()], dim=-1
+                )
+                z = cal[:, available]
+                pred = forward(params, inputs[:, None], z[:, None])[:, 0]
+                kwh = (pred * c[:, None]).clamp_min(0.0).cpu().numpy()
+            for row, (variant, station) in enumerate(chunk):
+                out[variant.name][station, day] = kwh[row]
+        LOGGER.info(
+            "k=%d chunk %d/%d done",
+            k,
+            start // settings.chunk_size + 1,
+            -(-len(jobs) // settings.chunk_size),
+        )
+    return out
+
+
+def replay_naive(values: np.ndarray, t0: int, k: int, eval_days: int) -> dict[str, np.ndarray]:
+    """M1 (lag 24 h) and M2 (lag 168 h, lag 24 h before day 7 or when lag 168 h is missing)."""
+    m1 = values[:, t0 - 1 : t0 - 1 + eval_days]
+    m2 = np.empty_like(m1)
+    for day in range(eval_days):
+        week = values[:, t0 + day - 7] if day - 7 >= -k else np.full_like(m1[:, day], np.nan)
+        m2[:, day] = np.where(np.isfinite(week), week, m1[:, day])
+    return {"M1": m1, "M2": m2}
+
+
+def replay_chronos(
+    pipeline, values: np.ndarray, t0: int, k: int, eval_days: int, batch: int
+) -> np.ndarray:
+    """M11: Chronos-2 zero-shot median with all labels known so far as context."""
+    out = np.zeros((len(values), eval_days, HOURS), dtype=np.float32)
+    flat = values.reshape(len(values), -1)
+    for day in range(eval_days):
+        lo, hi = (t0 - k) * HOURS, (t0 + day) * HOURS
+        contexts = [torch.tensor(row[lo:hi]) for row in flat]
+        for b in range(0, len(contexts), batch):
+            _, median = pipeline.predict_quantiles(
+                contexts[b : b + batch], prediction_length=HOURS, quantile_levels=[0.5]
+            )
+            for j, m in enumerate(median):
+                out[b + j, day] = np.clip(m.reshape(-1).float().cpu().numpy(), 0, None)
+    return out
