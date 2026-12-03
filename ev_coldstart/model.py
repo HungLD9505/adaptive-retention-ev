@@ -55,9 +55,11 @@ def forward(params: Params, inputs: torch.Tensor, calendar: torch.Tensor) -> tor
         params["b_input"][:, None], inputs.reshape(s, n * steps, features), params["w_input"]
     ).reshape(s, n, steps, -1)
     state = inputs.new_zeros(s, n, hidden_size)
-    for t in range(steps):
+    # unbind (not gates_x[:, :, t]) so the backward pass stacks once instead of
+    # materialising a full-size zero tensor per time step.
+    for gx in gates_x.unbind(dim=2):
         gh = torch.baddbmm(params["b_hidden"][:, None], state, params["w_hidden"])
-        rx, zx, nx = gates_x[:, :, t].chunk(3, dim=-1)
+        rx, zx, nx = gx.chunk(3, dim=-1)
         rh, zh, nh = gh.chunk(3, dim=-1)
         reset = torch.sigmoid(rx + rh)
         update = torch.sigmoid(zx + zh)
