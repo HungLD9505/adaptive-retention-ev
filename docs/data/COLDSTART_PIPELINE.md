@@ -44,3 +44,4 @@ pretraining loss curve.
   device is recorded per run and must be reported when runs are combined.
 - Chronos-2 keeps at most its checkpoint context length (2048 in the library default), so the
   longest contexts are truncated from the left.
+- Tuning (tools/coldstart_tune.py): TPE over lr, hidden and steps on a dev tuning subset disjoint from the evaluation subset. Pretraining uses the base train.lr so it can be cached per (hidden, head); the tuned lr applies to target adaptation.
