@@ -16,6 +16,11 @@ extend-exclude = [
     # (SHA-256 3532676068745a7a4c9695b14ac01c635c7ad57147604539ffc4ff935ba5b32e).
     # Future maintained code is linted separately; this is not a lint pass for the snapshot.
     "experiments/member_studies/duc_baselines/urbanev_szh_benchmark_issue96.ipynb",
+    # Generated Colab/Kaggle launcher notebooks for #141 (shell magics and one-off cells);
+    # the code they run lives in ev_coldstart/ and tools/, which are linted.
+    "notebooks/coldstart_e2e_colab.ipynb",
+    "notebooks/coldstart_e2e_kaggle.ipynb",
+    "notebooks/coldstart_jobs",
 ]
 
 [tool.ruff.lint]
