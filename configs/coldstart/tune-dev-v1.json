@@ -1,0 +1,47 @@
+{
+  "description": "TPE tuning of training settings per method row (#139 rule 4, #141). Tuning stations are dev stations outside the e2e evaluation subset (salt, forced_source_file and dev_subset must match the e2e config). Every row gets the same --trials budget; pretraining keeps train.lr and is cached per (hidden, head).",
+  "salt": "coldstart-139-v1",
+  "forced_source_file": "configs/coldstart/old-final-stations.json",
+  "dev_subset": 100,
+  "tune": {
+    "subset": 50,
+    "k_list": [2, 7, 28]
+  },
+  "search": {
+    "lr": {"log": [0.0001, 0.01]},
+    "hidden": {"choices": [32, 64, 128]},
+    "initial_steps": {"choices": [50, 100, 200]},
+    "daily_steps": {"choices": [5, 10, 20]}
+  },
+  "train": {
+    "hidden": 64,
+    "head": 64,
+    "lr": 0.001,
+    "batch_windows": 128,
+    "initial_steps": 100,
+    "daily_steps": 10,
+    "chunk_size": 400,
+    "amp": true
+  },
+  "pretrain": {
+    "steps": 3000,
+    "batch": 2048
+  },
+  "datasets": {
+    "urbanev": {
+      "files": [
+        "data/processed/urbanev/issue16-start-v1-20261017/hourly.csv"
+      ]
+    },
+    "charged": {
+      "files": [
+        "data/processed/charged/issue17-hourly-v1-20261017/AMS/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/JHB/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/LOA/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ]
+    }
+  }
+}
