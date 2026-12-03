@@ -26,6 +26,7 @@ CONTRASTS = {
         ("M8", "M7"),
         ("M8", "M5"),
         ("M9", "M8"),
+        ("M8", "M10"),  # gap to the oracle reference; M10 exists only in final runs
         ("M8prime", "M8"),
         ("M8prime", "M7"),
     ],

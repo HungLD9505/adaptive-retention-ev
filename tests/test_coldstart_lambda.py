@@ -83,12 +83,18 @@ class CrossDatasetLambdaTests(unittest.TestCase):
         )
 
     def test_geometric_median_and_errors(self) -> None:
-        from tools.coldstart_e2e import cross_dataset_lambda, lambda_from_manifest
+        from tools.coldstart_e2e import cross_dataset_lambda, lambda_from_manifests
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "manifest.json"
             self.write_manifest(path)
-            source = lambda_from_manifest(path)
+            source = lambda_from_manifests([path])
+            with self.assertRaises(ValueError):  # the same seed twice
+                lambda_from_manifests([path, path])
+            final = Path(tmp) / "final.json"
+            final.write_text(json.dumps({"role": "final", "datasets": {}}))
+            with self.assertRaises(ValueError):  # lambda* is never taken from a final run
+                lambda_from_manifests([final])
         used = cross_dataset_lambda(source, "urbanev", [2, 7])
         self.assertAlmostEqual(used[2], 0.1)
         self.assertAlmostEqual(used[7], 10.0)
@@ -144,7 +150,7 @@ class BracketEndToEndSmoke(unittest.TestCase):
             self.assertEqual(coldstart_e2e.main(args), 0)
             run = next((root / "runs").iterdir())
             manifest = json.loads((run / "manifest.json").read_text())
-            self.assertEqual(manifest["lambda_from"]["run_id"], "other")
+            self.assertEqual(manifest["lambda_from"]["run_ids"], ["other"])
             records = manifest["datasets"]["urbanev"]["lambda"]
             self.assertEqual([r["k"] for r in records], [2, 7])
             for record in records:
