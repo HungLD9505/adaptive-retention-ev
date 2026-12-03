@@ -30,7 +30,9 @@ distribution of $W^+$ (dynamic programming over ranks); above 50 from the normal
 with continuity correction. At $S=6$ the 95% CI is the full Walsh range. `contrasts.csv` records
 `ci_method` and `c_alpha`.
 
-Assumption diagnostics reported next to every contrast (they do not change the primary test):
+**Primary test decision (settled on dev, 2026-12-03):** the Miao-Gel-Gastwirth check rejected symmetry of $\ell_s$ in 91 of 124 contrasts of the dev runs (analysis-e2e-dev-v2-stats-check), so, as this plan requires, the sign test replaces the Wilcoxon signed-rank test everywhere: contrasts (effect = median of $\ell_s$, order-statistic 95% CI, sign-test p with Holm), gate G1, gate G2 and the λ bracketing (`ev_coldstart.evaluate.PRIMARY_TEST`). Hodges-Lehmann and Wilcoxon are kept as secondary columns (`hl_*`, `wilcoxon_p`, `wilcoxon_p_holm`).
+
+Assumption diagnostics reported next to every contrast:
 the Miao-Gel-Gastwirth test of symmetry of $\ell_s$ (`symmetry_p`, `symmetry_rejected` at 0.05),
 and the sign-test fallback: the sample median (`median_pct`), its order-statistic 95% CI
 (`sign_ci_low_pct`, `sign_ci_high_pct`) and the sign-test p-value with Holm (`sign_p`,

@@ -179,10 +179,28 @@ def symmetry_test(values: np.ndarray) -> dict:
     return {"n": n, "statistic": float(statistic), "p": float(2 * stats.norm.sf(abs(statistic)))}
 
 
+# Primary paired test. The dev symmetry check (Miao-Gel-Gastwirth) rejected symmetry of the
+# per-station log ratios in 91 of 124 dev contrasts, so per #139 §12 and the analysis plan the
+# sign test replaces the Wilcoxon signed-rank test; HL and Wilcoxon stay as secondary columns.
+PRIMARY_TEST = "sign"
+
+
+def primary_test(log_ratio: np.ndarray, alpha: float = 0.05) -> dict:
+    """Effect (median, %), 95% CI (%) and p-value of the primary paired test."""
+    res = sign_test(log_ratio, alpha)
+    return {
+        "test": PRIMARY_TEST,
+        "effect_pct": res["median_percent"],
+        "ci_low_pct": res["ci_low_percent"],
+        "ci_high_pct": res["ci_high_percent"],
+        "p": res["sign_p"],
+    }
+
+
 def indistinguishable(mae_a: np.ndarray, mae_b: np.ndarray, alpha: float = 0.05) -> bool:
-    """True when the HL CI of per-station log(MAE_a / MAE_b) contains 0 (#139 eq. 9)."""
-    low, high = hodges_lehmann(np.log(mae_a / mae_b), alpha)["ci_percent"]
-    return bool(low <= 0 <= high)
+    """True when the primary-test CI of per-station log(MAE_a / MAE_b) contains 0 (#139 eq. 9)."""
+    res = primary_test(np.log(mae_a / mae_b), alpha)
+    return bool(res["ci_low_pct"] <= 0 <= res["ci_high_pct"])
 
 
 def bracket_decades(

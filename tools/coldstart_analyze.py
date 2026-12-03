@@ -17,7 +17,7 @@ import pandas as pd
 from scipy import stats
 
 from ev_coldstart import data as D
-from ev_coldstart.evaluate import hodges_lehmann, sign_test, symmetry_test
+from ev_coldstart.evaluate import hodges_lehmann, primary_test, sign_test, symmetry_test
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRASTS = {
@@ -87,6 +87,7 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
                     if len(ell) < 6:
                         continue
                     res = hodges_lehmann(ell)
+                    prim = primary_test(ell)
                     sign = sign_test(ell)
                     symmetry = symmetry_test(ell)
                     mde = z * np.std(ell, ddof=1) / np.sqrt(len(ell))
@@ -97,12 +98,17 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
                             "k": int(k),
                             "contrast": f"{a} vs {b}",
                             "n": res["n"],
-                            "effect_pct": res["hl_percent"],
-                            "ci_low_pct": res["ci_low_percent"],
-                            "ci_high_pct": res["ci_high_percent"],
+                            "test": prim["test"],
+                            "effect_pct": prim["effect_pct"],
+                            "ci_low_pct": prim["ci_low_pct"],
+                            "ci_high_pct": prim["ci_high_pct"],
+                            "p": prim["p"],
+                            "hl_effect_pct": res["hl_percent"],
+                            "hl_ci_low_pct": res["ci_low_percent"],
+                            "hl_ci_high_pct": res["ci_high_percent"],
                             "ci_method": res["ci_method"],
                             "c_alpha": res["c_alpha"],
-                            "p": res["wilcoxon_p"],
+                            "wilcoxon_p": res["wilcoxon_p"],
                             "mde_pct": 100 * (np.exp(mde) - 1),
                             "symmetry_stat": symmetry["statistic"],
                             "symmetry_p": symmetry["p"],
@@ -117,10 +123,10 @@ def contrasts(station: pd.DataFrame) -> pd.DataFrame:
     if table.empty:
         return table
     table["p_holm"] = np.nan
-    table["sign_p_holm"] = np.nan
+    table["wilcoxon_p_holm"] = np.nan
     for _, idx in table.groupby(["dataset", "rq"]).groups.items():
         table.loc[idx, "p_holm"] = holm(table.loc[idx, "p"])
-        table.loc[idx, "sign_p_holm"] = holm(table.loc[idx, "sign_p"])
+        table.loc[idx, "wilcoxon_p_holm"] = holm(table.loc[idx, "wilcoxon_p"])
     return table
 
 
@@ -154,19 +160,19 @@ def gates(
             pairs = [paired(station, dataset, int(k), *p) for p in names]
             if min(len(p) for p in pairs) < 6:
                 continue
-            g1 = hodges_lehmann(pairs[0])
+            g1 = primary_test(pairs[0])
             row = {
                 "dataset": dataset,
                 "k": int(k),
-                "G1_m5_vs_m7_p": g1["wilcoxon_p"],
-                "G1_pass": g1["wilcoxon_p"] < 0.05,
+                "G1_m5_vs_m7_p": g1["p"],
+                "G1_pass": g1["p"] < 0.05,
             }
             if lambdas is not None:
-                low, high = hodges_lehmann(pairs[1]), hodges_lehmann(pairs[2])
+                low, high = primary_test(pairs[1]), primary_test(pairs[2])
                 for name, res in (("low", low), ("high", high)):
-                    row[f"G2_{name}_end_ci_low_pct"] = res["ci_low_percent"]
-                    row[f"G2_{name}_end_ci_high_pct"] = res["ci_high_percent"]
-                    row[f"G2_{name}_pass"] = res["ci_low_percent"] <= 0 <= res["ci_high_percent"]
+                    row[f"G2_{name}_end_ci_low_pct"] = res["ci_low_pct"]
+                    row[f"G2_{name}_end_ci_high_pct"] = res["ci_high_pct"]
+                    row[f"G2_{name}_pass"] = res["ci_low_pct"] <= 0 <= res["ci_high_pct"]
             else:
                 found = [
                     b for b in brackets or [] if b["dataset"] == dataset and int(b["k"]) == int(k)
