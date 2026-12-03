@@ -1,0 +1,310 @@
+"""Analyse a cold-start run: main table, declared contrasts, gates and RQ3 (#139 §8-9).
+
+Usage: python -m tools.coldstart_analyze --run <run dir> --data-root <repo with data/processed>
+
+Reads station_mae.csv and manifest.json, writes CSV tables and report.md into <run>/analysis/.
+RQ3 station features are recomputed from the same processed data, using only the k prefix days.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ev_coldstart import data as D
+from ev_coldstart.evaluate import hodges_lehmann
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTRASTS = {
+    "RQ1": [("M7", "M3"), ("M7", "M1"), ("M7", "M2"), ("M11", "M1"), ("M7", "M11"), ("M5", "M7")],
+    "RQ2": [("M8", "M7"), ("M8", "M5"), ("M9", "M8")],
+}
+FEATURES = ("mean", "cv", "zero_share", "profile_corr")
+
+
+def holm(pvalues: pd.Series) -> pd.Series:
+    order = pvalues.sort_values().index
+    m = len(order)
+    adjusted, running = {}, 0.0
+    for rank, idx in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * pvalues[idx]))
+        adjusted[idx] = running
+    return pd.Series(adjusted).reindex(pvalues.index)
+
+
+def station_table(run: Path) -> pd.DataFrame:
+    frame = pd.read_csv(run / "station_mae.csv")
+    return frame.groupby(["dataset", "city", "station", "k", "method"], as_index=False)[
+        "mae"
+    ].mean()
+
+
+def main_table(station: pd.DataFrame) -> pd.DataFrame:
+    base = station[station.method == "M1"][["dataset", "station", "k", "mae"]].rename(
+        columns={"mae": "m1"}
+    )
+    merged = station.merge(base, on=["dataset", "station", "k"])
+    merged["log_rel"] = np.log(merged.mae / merged.m1)
+    table = merged.groupby(["dataset", "k", "method"]).log_rel.agg(["mean", "count"]).reset_index()
+    table["rel"] = np.exp(table["mean"])
+    return table.drop(columns="mean")
+
+
+def paired(station: pd.DataFrame, dataset: str, k: int, a: str, b: str) -> np.ndarray:
+    sub = station[(station.dataset == dataset) & (station.k == k)].pivot(
+        index="station", columns="method", values="mae"
+    )
+    if a not in sub or b not in sub:
+        return np.array([])
+    both = sub[[a, b]].dropna()
+    return np.log(both[a] / both[b]).to_numpy()
+
+
+def contrasts(station: pd.DataFrame) -> pd.DataFrame:
+    z = stats.norm.ppf(0.975) + stats.norm.ppf(0.80)
+    rows = []
+    for dataset in sorted(station.dataset.unique()):
+        for rq, pairs in CONTRASTS.items():
+            for k in sorted(station.k.unique()):
+                for a, b in pairs:
+                    ell = paired(station, dataset, int(k), a, b)
+                    if len(ell) < 6:
+                        continue
+                    res = hodges_lehmann(ell)
+                    mde = z * np.std(ell, ddof=1) / np.sqrt(len(ell))
+                    rows.append(
+                        {
+                            "dataset": dataset,
+                            "rq": rq,
+                            "k": int(k),
+                            "contrast": f"{a} vs {b}",
+                            "n": res["n"],
+                            "effect_pct": res["hl_percent"],
+                            "ci_low_pct": res["ci_percent"][0],
+                            "ci_high_pct": res["ci_percent"][1],
+                            "p": res["wilcoxon_p"],
+                            "mde_pct": 100 * (np.exp(mde) - 1),
+                        }
+                    )
+    table = pd.DataFrame(rows)
+    if table.empty:
+        return table
+    table["p_holm"] = np.nan
+    for _, idx in table.groupby(["dataset", "rq"]).groups.items():
+        table.loc[idx, "p_holm"] = holm(table.loc[idx, "p"])
+    return table
+
+
+def gates(station: pd.DataFrame, lambdas: list[float]) -> pd.DataFrame:
+    """G1: M5 and M7 differ. G2: smallest lambda ~ M7 and largest lambda ~ M5 (CI contains 0)."""
+    rows = []
+    lo, hi = f"L2SP_{min(lambdas):g}", f"L2SP_{max(lambdas):g}"
+    for dataset in sorted(station.dataset.unique()):
+        for k in sorted(station.k.unique()):
+            pairs = [
+                paired(station, dataset, int(k), *p) for p in (("M5", "M7"), (lo, "M7"), (hi, "M5"))
+            ]
+            if min(len(p) for p in pairs) < 6:
+                continue
+            g1, low, high = (hodges_lehmann(p) for p in pairs)
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "k": int(k),
+                    "G1_m5_vs_m7_p": g1["wilcoxon_p"],
+                    "G1_pass": g1["wilcoxon_p"] < 0.05,
+                    "G2_low_end_ci": low["ci_percent"],
+                    "G2_low_pass": low["ci_percent"][0] <= 0 <= low["ci_percent"][1],
+                    "G2_high_end_ci": high["ci_percent"],
+                    "G2_high_pass": high["ci_percent"][0] <= 0 <= high["ci_percent"][1],
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def lambda_curve(table: pd.DataFrame) -> pd.DataFrame:
+    grid = table[table.method.str.startswith("L2SP_")].copy()
+    grid["lambda"] = grid.method.str.slice(5).astype(float)
+    return grid.pivot_table(index=["dataset", "k"], columns="lambda", values="rel").reset_index()
+
+
+def station_features(manifest: dict, data_root: Path) -> pd.DataFrame:
+    """mu, CV, zero share and profile correlation with the source mean profile, from the k prefix."""
+    cfg = manifest["config"]
+    forced = set(json.loads((ROOT / cfg["forced_source_file"]).read_text())["stations"])
+    rows = []
+    for dataset, spec in cfg["datasets"].items():
+        panel = D.concat_panels([D.read_hourly_csv(data_root / f, dataset) for f in spec["files"]])
+        reasons = D.exclusion_reasons(panel)
+        roles = D.assign_roles(panel.keys, cfg["salt"], forced)
+        t0 = panel.t0_index
+        source = panel.values[(reasons == "") & (roles == "source"), :t0]
+        with np.errstate(all="ignore"):
+            src_scaled = source / np.nanmean(np.abs(source), axis=(1, 2), keepdims=True)
+            src_profile = np.nanmean(src_scaled, axis=(0, 1))
+        for k in cfg["k_grid"]:
+            prefix = panel.values[:, t0 - k : t0]
+            with np.errstate(all="ignore"):
+                mean = np.nanmean(prefix, axis=(1, 2))
+                cv = np.nanstd(prefix, axis=(1, 2)) / mean
+                zero = np.nanmean(np.where(np.isfinite(prefix), prefix == 0, np.nan), axis=(1, 2))
+                profile = np.nanmean(prefix, axis=1)
+            for i, key in enumerate(panel.keys):
+                p = profile[i]
+                ok = np.isfinite(p)
+                corr = (
+                    stats.spearmanr(p[ok], src_profile[ok]).statistic
+                    if ok.sum() > 3 and np.nanstd(p) > 0
+                    else np.nan
+                )
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "station": key,
+                        "k": k,
+                        "mean": mean[i],
+                        "cv": cv[i],
+                        "zero_share": zero[i],
+                        "profile_corr": corr,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def rq3(station: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
+    wide = station.pivot_table(
+        index=["dataset", "station", "k"], columns="method", values="mae"
+    ).reset_index()
+    wide["ell_TL"] = np.log(wide["M7"] / wide["M3"]) if "M3" in wide else np.nan
+    wide["ell_RT"] = np.log(wide["M8"] / wide["M7"])
+    merged = wide.merge(features, on=["dataset", "station", "k"])
+    rows = []
+    for (dataset, k), g in merged.groupby(["dataset", "k"]):
+        for gain in ("ell_TL", "ell_RT"):
+            for feature in FEATURES:
+                sub = g[[feature, gain]].replace([np.inf, -np.inf], np.nan).dropna()
+                if len(sub) < 10:
+                    continue
+                rho = stats.spearmanr(sub[feature], sub[gain])
+                low, high = sub[feature].quantile([1 / 3, 2 / 3])
+                bottom, top = sub[sub[feature] <= low][gain], sub[sub[feature] >= high][gain]
+                rank_sum = (
+                    stats.mannwhitneyu(top, bottom).pvalue if len(top) and len(bottom) else np.nan
+                )
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "k": int(k),
+                        "gain": gain,
+                        "feature": feature,
+                        "n": len(sub),
+                        "spearman": rho.statistic,
+                        "p": rho.pvalue,
+                        "top_tertile_median_gain_pct": 100 * (np.exp(top.median()) - 1),
+                        "bottom_tertile_median_gain_pct": 100 * (np.exp(bottom.median()) - 1),
+                        "tertile_rank_sum_p": rank_sum,
+                    }
+                )
+    table = pd.DataFrame(rows)
+    if table.empty:
+        return table
+    table["p_holm"] = np.nan
+    for _, idx in table.groupby(["dataset", "k", "gain"]).groups.items():
+        table.loc[idx, "p_holm"] = holm(table.loc[idx, "p"])
+    signs = table.pivot_table(index=["k", "gain", "feature"], columns="dataset", values="spearman")
+    if signs.shape[1] == 2:
+        agree = (np.sign(signs.iloc[:, 0]) == np.sign(signs.iloc[:, 1])).rename(
+            "cross_dataset_same_sign"
+        )
+        table = table.merge(agree.reset_index(), on=["k", "gain", "feature"], how="left")
+    return table
+
+
+def md(table: pd.DataFrame, index: bool = False) -> str:
+    """Plain fixed-width table in a code block (no tabulate dependency)."""
+    if table.empty:
+        return "(empty)"
+    return "```\n" + table.to_string(index=index) + "\n```"
+
+
+def report(
+    out: Path,
+    manifest: dict,
+    main: pd.DataFrame,
+    con: pd.DataFrame,
+    gate: pd.DataFrame,
+    curve: pd.DataFrame,
+    rq3_table: pd.DataFrame,
+) -> None:
+    rel = main.pivot_table(index=["dataset", "k"], columns="method", values="rel").round(3)
+    lines = [
+        f"# Analysis of {manifest['run_id']}",
+        "",
+        f"Scope: {manifest['acceptance_scope']}",
+        "",
+        "## Cohort counts",
+        "```json",
+        json.dumps({d: v["counts"] for d, v in manifest["datasets"].items()}, indent=1),
+        "```",
+        "## Main table: geometric-mean relative MAE vs M1 (lower is better, <1 beats naive)",
+        md(rel, index=True),
+        "",
+        "## Lambda chosen per k (one-SE rule)",
+        md(pd.DataFrame([r for d in manifest["datasets"].values() for r in d["lambda"]])),
+        "",
+        "## Error vs lambda (relative MAE)",
+        md(curve.round(3)),
+        "",
+        "## Gates (never require a method to win)",
+        md(gate),
+        "",
+        "## Declared contrasts (effect = Hodges-Lehmann % change of A vs B; negative = A better)",
+        md(con.round(4)),
+        "",
+        "## RQ3 per-station analysis",
+        md(rq3_table.round(4)),
+    ]
+    (out / "report.md").write_text("\n".join(lines))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", required=True)
+    parser.add_argument("--data-root", default=str(ROOT))
+    args = parser.parse_args(argv)
+    run = Path(args.run)
+    manifest = json.loads((run / "manifest.json").read_text())
+    out = run / "analysis"
+    out.mkdir(exist_ok=True)
+    station = station_table(run)
+    main_t = main_table(station)
+    con = contrasts(station)
+    gate = gates(station, manifest["config"]["lambda_grid"])
+    curve = lambda_curve(main_t)
+    features = station_features(manifest, Path(args.data_root))
+    rq3_table = rq3(station, features)
+    for name, table in {
+        "main_table": main_t,
+        "contrasts": con,
+        "gates": gate,
+        "lambda_curve": curve,
+        "rq3": rq3_table,
+    }.items():
+        table.to_csv(out / f"{name}.csv", index=False)
+    report(out, manifest, main_t, con, gate, curve, rq3_table)
+    print(
+        main_t.pivot_table(index=["dataset", "k"], columns="method", values="rel")
+        .round(3)
+        .to_string()
+    )
+    print(f"analysis written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

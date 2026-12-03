@@ -138,6 +138,71 @@ class EndToEndSmoke(unittest.TestCase):
             self.assertTrue({"M1", "M2", "M3", "M5", "M7", "M8", "M9"} <= methods)
             self.assertFalse(((table.method == "M3") & (table.k == 1)).any())
 
+            from tools import coldstart_analyze
+
+            code = coldstart_analyze.main(["--run", str(run), "--data-root", "/"])
+            self.assertEqual(code, 0)
+            for name in ("main_table", "contrasts", "gates", "lambda_curve", "rq3", "report"):
+                suffix = ".md" if name == "report" else ".csv"
+                self.assertTrue((run / "analysis" / f"{name}{suffix}").exists(), name)
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnalysisTests(unittest.TestCase):
+    def test_contrasts_gates_and_rq3(self) -> None:
+        import pandas as pd
+
+        from tools import coldstart_analyze as A
+
+        rng = np.random.default_rng(1)
+        rows = []
+        for s in range(30):
+            base = rng.uniform(1, 10)
+            maes = {
+                "M1": base,
+                "M2": base * 0.95,
+                "M3": base * 0.9,
+                "M5": base * 0.85,
+                "M7": base * 0.8,
+                "M8": base * 0.78,
+                "M9": base * 0.79,
+                "M11": base * 0.88,
+                "L2SP_0.0001": base * 0.8,
+                "L2SP_100": base * 0.85,
+            }
+            for method, mae in maes.items():
+                noise = float(np.exp(rng.normal(0, 0.05)))
+                rows.append(
+                    {
+                        "dataset": "urbanev",
+                        "city": "SZH",
+                        "station": f"u|SZH|{s}",
+                        "k": 7,
+                        "method": method,
+                        "mae": mae * noise,
+                    }
+                )
+        station = pd.DataFrame(rows)
+        con = A.contrasts(station)
+        m7_m3 = con[con.contrast == "M7 vs M3"].iloc[0]
+        self.assertLess(m7_m3.effect_pct, 0)
+        self.assertLess(m7_m3.p_holm, 0.05)
+        gate = A.gates(station, [0.0001, 100]).iloc[0]
+        self.assertTrue(bool(gate.G1_pass))
+        self.assertTrue(bool(gate.G2_low_pass) and bool(gate.G2_high_pass))
+        features = pd.DataFrame(
+            {
+                "dataset": "urbanev",
+                "station": [f"u|SZH|{s}" for s in range(30)],
+                "k": 7,
+                "mean": rng.uniform(1, 9, 30),
+                "cv": rng.uniform(0, 1, 30),
+                "zero_share": rng.uniform(0, 1, 30),
+                "profile_corr": rng.uniform(0, 1, 30),
+            }
+        )
+        table = A.rq3(station, features)
+        self.assertEqual(set(table.feature), set(A.FEATURES))
