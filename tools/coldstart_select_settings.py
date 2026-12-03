@@ -9,6 +9,12 @@ per-station log(MAE / MAE_M1) over the tuning k list; lower is better). Backbone
 is within --tolerance of the best count as tied, and the simplest of them wins in the order
 dlinear < gru < lstm. The margin to the runner-up and the provenance of every candidate are
 recorded. The settings file is created once and never overwritten.
+
+Rule 4 gives every row the same tuning budget, so row M3 (random init, target only) is tuned
+separately with the same TPE budget. Its settings are taken from the M3 tune run of the backbone
+chosen on --row; the backbone is chosen once and shared. Each dataset entry is
+{"source_rows": <--row choice, used by every source-initialised row>, "M3": <M3 settings>}.
+Selection refuses when that M3 run is missing or not comparable.
 """
 
 from __future__ import annotations
@@ -28,6 +34,9 @@ TIE_RULE = (
 )
 # Fields that must agree between candidates of one dataset, or objectives are not comparable.
 COMPARABLE = ("tuning_salt", "k_list", "tuning_stations", "search", "trials")
+M3_ROW = "M3"
+# M3 drops k=1 (no random-init model without a training pair), so k_list is checked separately.
+M3_COMPARABLE = ("tuning_salt", "tuning_stations", "search", "trials")
 
 
 def completed_trials(manifest: dict) -> int:
@@ -100,7 +109,40 @@ def choose(candidates: list[dict], tolerance: float) -> dict:
     }
 
 
+def m3_settings(chosen: dict, m3_runs: list[dict]) -> dict:
+    """M3 settings for one dataset: its tune run on the backbone chosen for the source rows."""
+    dataset, backbone = chosen["dataset"], chosen["backbone"]
+    matches = [c for c in m3_runs if c["backbone"] == backbone]
+    if not matches:
+        raise ValueError(f"{dataset}: no {M3_ROW} tune run for the chosen backbone {backbone}")
+    if len(matches) > 1:
+        ids = ", ".join(c["run_id"] for c in matches)
+        raise ValueError(f"{dataset}: several {M3_ROW} {backbone} tune runs ({ids}); pass only one")
+    m3 = matches[0]
+    for field in M3_COMPARABLE:
+        if json.dumps(m3[field], sort_keys=True) != json.dumps(chosen[field], sort_keys=True):
+            raise ValueError(f"{dataset}: {M3_ROW} and source-row tune runs differ in {field}")
+    expected_k = [k for k in chosen["k_list"] or [] if k >= 2]
+    if m3["k_list"] != expected_k:
+        raise ValueError(f"{dataset}: {M3_ROW} k_list {m3['k_list']} is not {expected_k}")
+    return {
+        "row": M3_ROW,
+        "backbone": backbone,
+        "backbone_from": "chosen on the source row and shared; only training settings differ",
+        "train": {**m3["base_train"], **m3["best_params"], "backbone": backbone},
+        "objective": m3["objective"],
+        "run_id": m3["run_id"],
+        "trials": m3["trials"],
+        "trials_completed": m3["trials_completed"],
+        "k_list": m3["k_list"],
+        "config_sha256": m3["config_sha256"],
+        "manifest_sha256": m3["manifest_sha256"],
+    }
+
+
 def select(run_dirs: list[Path], row: str, tolerance: float) -> dict:
+    if row == M3_ROW:
+        raise ValueError(f"--row chooses the shared backbone and cannot be {M3_ROW}")
     found = [candidate(d) for d in run_dirs]
     used = [c for c in found if c["row"] == row]
     if not used:
@@ -108,9 +150,20 @@ def select(run_dirs: list[Path], row: str, tolerance: float) -> dict:
     datasets: dict[str, list[dict]] = {}
     for c in used:
         datasets.setdefault(c["dataset"], []).append(c)
+    chosen_runs = []
+    result = {}
+    for dataset, cs in sorted(datasets.items()):
+        source_choice = choose(cs, tolerance)
+        chosen = next(c for c in cs if c["backbone"] == source_choice["backbone"])
+        m3_runs = [c for c in found if c["row"] == M3_ROW and c["dataset"] == dataset]
+        m3 = m3_settings(chosen, m3_runs)
+        chosen_runs.append(m3["run_id"])
+        result[dataset] = {"source_rows": source_choice, M3_ROW: m3}
     return {
-        "datasets": {d: choose(cs, tolerance) for d, cs in sorted(datasets.items())},
-        "ignored_runs": sorted(c["run_id"] for c in found if c["row"] != row),
+        "datasets": result,
+        "ignored_runs": sorted(
+            c["run_id"] for c in found if c["row"] != row and c["run_id"] not in chosen_runs
+        ),
     }
 
 
@@ -143,6 +196,10 @@ def main(argv: list[str] | None = None) -> int:
         "created_utc": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
         "acceptance_scope": "Training settings chosen on dev tuning stations only; not a result.",
         "row": args.row,
+        "source_rows": f"{args.row} settings; used by every source-initialised row",
+        "row_settings": {
+            M3_ROW: f"tuned separately with the same budget on the {args.row} backbone"
+        },
         "objective": "mean over k of mean per-station log(MAE / MAE_M1); lower is better",
         "tolerance": args.tolerance,
         "rule": TIE_RULE,
@@ -151,10 +208,12 @@ def main(argv: list[str] | None = None) -> int:
         **result,
     }
     out.write_text(json.dumps(record, indent=1) + "\n")
-    for dataset, info in record["datasets"].items():
+    for dataset, entry in record["datasets"].items():
+        info, m3 = entry["source_rows"], entry[M3_ROW]
         print(
             f"{dataset}: {info['backbone']} objective {info['objective']:.4f} "
-            f"margin {info['margin_to_runner_up']} tied {info['tied_within_tolerance']}"
+            f"margin {info['margin_to_runner_up']} tied {info['tied_within_tolerance']}; "
+            f"{M3_ROW} objective {m3['objective']:.4f} from {m3['run_id']}"
         )
     print(f"settings written: {out}")
     return 0

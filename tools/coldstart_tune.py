@@ -109,7 +109,9 @@ def run_study(cfg: dict, args: argparse.Namespace) -> dict:
         key = (settings.hidden, settings.head)
         if variant.init != "source":  # M3 never reads these weights (lambda 0); shapes only
             generator = torch.Generator().manual_seed(args.seed)
-            return init_params(1, settings.hidden, settings.head, generator, args.device), False
+            return init_params(
+                1, settings.hidden, settings.head, generator, args.device, settings.backbone
+            ), False
         if key in pretrain_cache:
             return pretrain_cache[key], True
         # Pretraining keeps the base lr so the cache key is only (hidden, head).
