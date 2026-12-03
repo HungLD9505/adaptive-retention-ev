@@ -1,9 +1,11 @@
-"""Figures for a cold-start analysis folder (#139 §9): RQ1 curves, lambda curves, contrasts, RQ3.
+"""Figures for a cold-start analysis folder (#139 §9): RQ1, lambda curves and lambda*, contrasts, RQ3.
 
 Usage: python -m tools.coldstart_figures --analysis <dir> --out <dir>
        [--runs <run dir> ...] [--data-root <repo with data/processed>] [--rq3-k 7 ...]
 
 Reads main_table.csv, contrasts.csv and lambda_curve.csv written by tools.coldstart_analyze.
+The lambda*(k) figure and the lambda* markers and retention distance r on the lambda curves come
+from the lambda records in the run manifests (dev: per-seed bracketing; final: locked dev lambda*).
 The RQ3 scatter needs station-level data: station_mae.csv from the runs (by default the run IDs in
 report.md, found next to the analysis folder) and the processed data for k-prefix features.
 """
@@ -11,6 +13,7 @@ report.md, found next to the analysis folder) and the processed data for k-prefi
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib
@@ -85,7 +88,92 @@ def rq1_curves(main: pd.DataFrame, out: Path) -> list[Path]:
     return save(fig, out, "rq1_rel_mae_vs_k")
 
 
-def lambda_curves(main: pd.DataFrame, curve: pd.DataFrame, out: Path) -> list[Path]:
+def lambda_records(runs: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Per-seed lambda* records and the L2-SP retention distance r from the run manifests."""
+    stars, retention = [], []
+    for run in runs:
+        manifest = json.loads((run / "manifest.json").read_text())
+        role = manifest.get("role", "dev")
+        for dataset, info in manifest["datasets"].items():
+            for record in info["lambda"]:
+                key = {"dataset": dataset, "seed": int(record["seed"]), "k": int(record["k"])}
+                stars.append({**key, "lambda_star": float(record["lambda_star"]), "role": role})
+                for name, r in record.get("retention_r", {}).items():
+                    if name.startswith("L2SP_"):
+                        retention.append({**key, "lam": float(name[5:]), "r": float(r)})
+    stars_columns = ["dataset", "seed", "k", "lambda_star", "role"]
+    return (
+        pd.DataFrame(stars, columns=stars_columns),
+        pd.DataFrame(retention, columns=["dataset", "seed", "k", "lam", "r"]),
+    )
+
+
+def geometric_median(stars: pd.DataFrame) -> pd.Series:
+    """lambda*(k) per (dataset, k): geometric median over seeds (#139 eq. 11, as coldstart_lock)."""
+    return stars.groupby(["dataset", "k"]).lambda_star.agg(
+        lambda v: float(np.exp(np.median(np.log(v))))
+    )
+
+
+def lambda_star_plot(stars: pd.DataFrame, out: Path, name: str = "rq2_lambda_star") -> list[Path]:
+    """lambda*(k) on log-log axes: per-seed points, geometric median and the M9 schedule line."""
+    median = geometric_median(stars)
+    datasets = sorted(stars.dataset.unique())
+    fig, axes = plt.subplots(1, len(datasets), figsize=(5.5 * len(datasets), 4.2), squeeze=False)
+    for ax, dataset in zip(axes[0], datasets):
+        sub = stars[stars.dataset == dataset]
+        locked = set(sub.role) == {"final"}
+        seeds = sorted(sub.seed.unique())
+        if not locked:
+            for i, seed in enumerate(seeds):
+                part = sub[sub.seed == seed].sort_values("k")
+                # Small multiplicative offset so seeds with equal lambda* stay visible.
+                shift = 1.06 ** (i - (len(seeds) - 1) / 2)
+                ax.scatter(
+                    part.k * shift,
+                    part.lambda_star,
+                    marker=MARKERS[i + 1],
+                    s=30,
+                    facecolor="white",
+                    edgecolor=PALETTE[i + 1],
+                    zorder=3,
+                    label=f"seed {seed} (dev bracketing)",
+                )
+        med = median[dataset].sort_index()
+        ks = np.geomspace(med.index.min(), med.index.max(), 200)
+        schedule = np.exp(np.interp(np.log(ks), np.log(med.index), np.log(med.to_numpy())))
+        ax.plot(ks, schedule, color="#52514e", lw=1.5, ls="--", label="M9 log-log schedule")
+        ax.scatter(
+            med.index,
+            med.to_numpy(),
+            marker=MARKERS[0],
+            s=46,
+            color=PALETTE[0],
+            zorder=4,
+            label="locked lambda* (M8)" if locked else "geometric median over seeds (M8, M9)",
+        )
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xticks(list(med.index), [str(k) for k in med.index])
+        ax.minorticks_off()
+        role = "final, locked" if locked else f"dev, seeds {', '.join(map(str, seeds))}"
+        ax.set(
+            title=f"lambda*(k): {dataset} ({role})",
+            xlabel="Target history k (days, log scale)",
+            ylabel="L2-SP lambda* (log scale)",
+        )
+    axes[0][-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    return save(fig, out, name)
+
+
+def lambda_curves(
+    main: pd.DataFrame,
+    curve: pd.DataFrame,
+    out: Path,
+    stars: pd.DataFrame | None = None,
+    retention: pd.DataFrame | None = None,
+) -> list[Path]:
+    """Relative MAE vs lambda per (dataset, k), with lambda* and retention r when records exist."""
     columns = {float(c): c for c in curve.columns if c not in ("dataset", "k")}
     lambdas = sorted(columns)
     datasets, ks = sorted(curve.dataset.unique()), sorted(curve.k.unique())
@@ -93,23 +181,55 @@ def lambda_curves(main: pd.DataFrame, curve: pd.DataFrame, out: Path) -> list[Pa
         len(datasets), len(ks), figsize=(2.6 * len(ks), 2.6 * len(datasets)), squeeze=False
     )
     ref = main.set_index(["dataset", "k", "method"]).rel
+    median = (
+        geometric_median(stars) if stars is not None and not stars.empty else pd.Series(dtype=float)
+    )
+    r_mean = pd.Series(dtype=float)
+    if retention is not None and not retention.empty:
+        positive = retention[retention.r > 0]
+        # Geometric mean over the seeds that probed this lambda (r spans several decades).
+        r_mean = positive.groupby(["dataset", "k", "lam"]).r.agg(lambda v: np.exp(np.log(v).mean()))
+    locked = stars is not None and set(stars.role) == {"final"}
+    star_label = "locked lambda*" if locked else "lambda* (geometric median over seeds)"
+    handles: dict[str, object] = {}
     for r, dataset in enumerate(datasets):
         for c, k in enumerate(ks):
             ax = axes[r][c]
             row = curve[(curve.dataset == dataset) & (curve.k == k)].iloc[0]
-            values = [row[columns[lam]] for lam in lambdas]
-            ax.plot(lambdas, values, color=PALETTE[0], marker="o", lw=2, ms=5, label="L2-SP")
+            values = pd.Series([row[columns[lam]] for lam in lambdas], index=lambdas).dropna()
+            ax.plot(values.index, values, color=PALETTE[0], marker="o", lw=2, ms=4, label="L2-SP")
             for method, colour, style in (("M5", PALETTE[1], "--"), ("M7", PALETTE[2], ":")):
                 if (dataset, k, method) in ref.index:
                     ax.axhline(
                         ref[(dataset, k, method)], color=colour, ls=style, lw=1.8, label=method
                     )
+            if (dataset, k) in median.index:
+                ax.axvline(median[(dataset, k)], color=PALETTE[3], lw=1.5, label=star_label)
             ax.set_xscale("log")
             ax.set_title(f"{dataset}, k={k} d")
             ax.set_xlabel("L2-SP lambda (log scale)" if r == len(datasets) - 1 else "")
-    axes[0][-1].legend(loc="upper left", bbox_to_anchor=(1.02, 1.0))
-    fig.supylabel(REL_LABEL)
+            ax.set_ylabel("Relative MAE vs M1\n(geometric mean, unitless)" if c == 0 else "")
+            for line in ax.get_lines():
+                handles.setdefault(line.get_label(), line)
+            if (dataset, k) in r_mean.index:
+                dist = r_mean[(dataset, k)]
+                twin = ax.twinx()
+                twin.plot(dist.index, dist, color=PALETTE[4], marker="v", lw=1.2, ms=3, label="r")
+                twin.set_yscale("log")
+                twin.grid(False)
+                twin.spines["right"].set_visible(True)
+                twin.tick_params(axis="y", colors=PALETTE[4], labelsize=8)
+                if c == len(ks) - 1:
+                    twin.set_ylabel("Retention distance r (log scale)", color=PALETTE[4])
+                handles.setdefault("retention distance r (right axis)", twin.get_lines()[0])
     fig.tight_layout()
+    fig.legend(
+        list(handles.values()),
+        list(handles),
+        loc="upper center",
+        bbox_to_anchor=(0.5, 0.0),
+        ncol=len(handles),
+    )
     return save(fig, out, "rq2_rel_mae_vs_lambda")
 
 
@@ -229,11 +349,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     analysis, out = Path(args.analysis), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    runs = [Path(r) for r in args.runs] if args.runs else runs_from_report(analysis)
+    stars, retention = lambda_records(runs)
     main_table = pd.read_csv(analysis / "main_table.csv")
     written = rq1_curves(main_table, out)
-    written += lambda_curves(main_table, pd.read_csv(analysis / "lambda_curve.csv"), out)
+    curve = pd.read_csv(analysis / "lambda_curve.csv")
+    written += lambda_curves(main_table, curve, out, stars, retention)
+    if not stars.empty:
+        written += lambda_star_plot(stars, out)
     written += forest(pd.read_csv(analysis / "contrasts.csv"), out)
-    runs = [Path(r) for r in args.runs] if args.runs else runs_from_report(analysis)
     missing = [str(r) for r in runs if not (r / "station_mae.csv").exists()]
     if missing:
         parser.error(f"station_mae.csv not found in: {', '.join(missing)} (pass --runs)")
