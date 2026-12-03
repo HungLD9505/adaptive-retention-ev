@@ -216,3 +216,58 @@ class AnalysisTests(unittest.TestCase):
         )
         table = A.rq3(station, features)
         self.assertEqual(set(table.feature), set(A.FEATURES))
+
+
+@unittest.skipUnless(HAS_TORCH, "torch not installed")
+class CombineRunsSmoke(unittest.TestCase):
+    def test_two_seed_runs_combine(self) -> None:
+        from tools import coldstart_analyze, coldstart_e2e
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv = root / "hourly.csv"
+            write_fixture(csv, stations=12)
+            forced = root / "forced.json"
+            forced.write_text(json.dumps({"stations": []}))
+            cfg = {
+                "salt": "test",
+                "forced_source_file": str(forced),
+                "dev_subset": 3,
+                "seeds": [0],
+                "k_grid": [2, 7],
+                "lambda_grid": [0.01, 1],
+                "train": {
+                    "hidden": 8,
+                    "head": 8,
+                    "lr": 0.01,
+                    "batch_windows": 8,
+                    "initial_steps": 2,
+                    "daily_steps": 1,
+                    "chunk_size": 4,
+                },
+                "pretrain": {"steps": 3, "batch": 16},
+                "datasets": {"urbanev": {"files": [str(csv)]}},
+            }
+            config = root / "cfg.json"
+            config.write_text(json.dumps(cfg))
+            for seed in ("0", "1"):
+                coldstart_e2e.main(
+                    [
+                        "--config",
+                        str(config),
+                        "--out",
+                        str(root / "runs"),
+                        "--data-root",
+                        "/",
+                        "--device",
+                        "cpu",
+                        "--seeds",
+                        seed,
+                    ]
+                )
+            runs = sorted(str(p) for p in (root / "runs").iterdir())
+            self.assertEqual(len(runs), 2)
+            out = root / "combined"
+            code = coldstart_analyze.main(["--run", *runs, "--out", str(out), "--data-root", "/"])
+            self.assertEqual(code, 0)
+            self.assertIn("+", (out / "report.md").read_text().splitlines()[0])

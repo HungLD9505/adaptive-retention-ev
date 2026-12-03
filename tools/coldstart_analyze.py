@@ -37,8 +37,11 @@ def holm(pvalues: pd.Series) -> pd.Series:
     return pd.Series(adjusted).reindex(pvalues.index)
 
 
-def station_table(run: Path) -> pd.DataFrame:
-    frame = pd.read_csv(run / "station_mae.csv")
+def station_table(runs: list[Path]) -> pd.DataFrame:
+    frame = pd.concat([pd.read_csv(run / "station_mae.csv") for run in runs], ignore_index=True)
+    duplicated = frame.duplicated(["dataset", "station", "k", "method", "seed"])
+    if duplicated.any():
+        raise ValueError("the same (dataset, station, k, method, seed) appears in two runs")
     return frame.groupby(["dataset", "city", "station", "k", "method"], as_index=False)[
         "mae"
     ].mean()
@@ -247,6 +250,8 @@ def report(
         "",
         f"Scope: {manifest['acceptance_scope']}",
         "",
+        f"Devices per run: {json.dumps(manifest.get('devices', {}))}",
+        "",
         "## Cohort counts",
         "```json",
         json.dumps({d: v["counts"] for d, v in manifest["datasets"].items()}, indent=1),
@@ -272,16 +277,42 @@ def report(
     (out / "report.md").write_text("\n".join(lines))
 
 
+def merged_manifest(runs: list[Path]) -> dict:
+    """Combine run manifests (one per dataset/seed job) into one view for the report."""
+    manifests = [json.loads((run / "manifest.json").read_text()) for run in runs]
+    config = dict(manifests[0]["config"])
+    config["datasets"] = {}
+    datasets: dict = {}
+    for m in manifests:
+        config["datasets"].update(m["config"]["datasets"])
+        for name, info in m["datasets"].items():
+            entry = datasets.setdefault(name, {"counts": info["counts"], "lambda": []})
+            entry["lambda"] += info["lambda"]
+    config["seeds"] = sorted({s for m in manifests for s in m["config"]["seeds"]})
+    return {
+        "run_id": " + ".join(m["run_id"] for m in manifests),
+        "acceptance_scope": manifests[0]["acceptance_scope"],
+        "config": config,
+        "datasets": datasets,
+        "devices": {
+            m["run_id"]: m["runtime"].get("gpu") or m["runtime"]["device"] for m in manifests
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", required=True)
+    parser.add_argument("--run", required=True, nargs="+", help="One or more run directories")
+    parser.add_argument("--out", help="Output folder (required with several runs)")
     parser.add_argument("--data-root", default=str(ROOT))
     args = parser.parse_args(argv)
-    run = Path(args.run)
-    manifest = json.loads((run / "manifest.json").read_text())
-    out = run / "analysis"
-    out.mkdir(exist_ok=True)
-    station = station_table(run)
+    runs = [Path(r) for r in args.run]
+    if len(runs) > 1 and not args.out:
+        parser.error("--out is required when combining runs")
+    manifest = merged_manifest(runs)
+    out = Path(args.out) if args.out else runs[0] / "analysis"
+    out.mkdir(parents=True, exist_ok=True)
+    station = station_table(runs)
     main_t = main_table(station)
     con = contrasts(station)
     gate = gates(station, manifest["config"]["lambda_grid"])
