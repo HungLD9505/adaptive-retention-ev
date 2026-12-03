@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 
@@ -62,3 +64,58 @@ def hodges_lehmann(log_ratio: np.ndarray, alpha: float = 0.05) -> dict:
         "ci_percent": (100 * (np.exp(low) - 1), 100 * (np.exp(high) - 1)),
         "wilcoxon_p": p,
     }
+
+
+def indistinguishable(mae_a: np.ndarray, mae_b: np.ndarray, alpha: float = 0.05) -> bool:
+    """True when the HL CI of per-station log(MAE_a / MAE_b) contains 0 (#139 eq. 9)."""
+    low, high = hodges_lehmann(np.log(mae_a / mae_b), alpha)["ci_percent"]
+    return bool(low <= 0 <= high)
+
+
+def bracket_decades(
+    probe: Callable[[list[int]], dict[int, np.ndarray]],
+    free_mae: np.ndarray,
+    frozen_mae: np.ndarray,
+    start: tuple[int, int],
+    max_extra_decades: int,
+) -> dict:
+    """Bracket lambda = 10^j between free (M7) and frozen (M5) fine-tuning (#139 eq. 9).
+
+    j_lo = max{j : 10^j ~ M7}, j_hi = min{j : 10^j ~ M5} over the probed decades. probe(js)
+    returns per-station MAE for each decade in js. The start range [a, b] is extended one decade
+    at a time on each side whose endpoint is missing, at most max_extra_decades times. An endpoint
+    still missing then falls back to the outermost probed decade and Gate 2 is marked failed.
+    """
+    low, high = start
+    maes = dict(probe(list(range(low, high + 1))))
+
+    def endpoints() -> tuple[int | None, int | None]:
+        free = [j for j in maes if indistinguishable(maes[j], free_mae)]
+        frozen = [j for j in maes if indistinguishable(maes[j], frozen_mae)]
+        return (max(free) if free else None), (min(frozen) if frozen else None)
+
+    j_lo, j_hi = endpoints()
+    extra = 0
+    while (j_lo is None or j_hi is None) and extra < max_extra_decades:
+        extra += 1
+        new = ([low - extra] if j_lo is None else []) + ([high + extra] if j_hi is None else [])
+        maes.update(probe(new))
+        j_lo, j_hi = endpoints()
+    return {
+        "j_lo": min(maes) if j_lo is None else j_lo,
+        "j_hi": max(maes) if j_hi is None else j_hi,
+        "low_reached": j_lo is not None,
+        "high_reached": j_hi is not None,
+        "gate2_pass": j_lo is not None and j_hi is not None,
+        "probed_decades": sorted(maes),
+    }
+
+
+def log_grid(j_lo: float, j_hi: float, points_per_decade: int) -> list[float]:
+    """Exponents of Lambda = {10^(j_lo + i / points_per_decade)} spanning both ends (#139 eq. 10).
+
+    Endpoints are sorted, so an overlapping bracket (j_lo > j_hi) still yields a grid.
+    """
+    first, last = sorted((j_lo, j_hi))
+    steps = int(round((last - first) * points_per_decade))
+    return [round(first + i / points_per_decade, 9) for i in range(steps + 1)]

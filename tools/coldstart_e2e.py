@@ -4,6 +4,11 @@ Usage: python -m tools.coldstart_e2e --config configs/coldstart/e2e-dev-v1.json 
 
 Writes a new run directory (never overwrites) with the manifest, cohort counts, station-level
 MAE for every method row, lambda selection and summary tables. Final stations are never scored.
+
+Lambda selection uses the fixed "lambda_grid" unless the config has "lambda_search" with mode
+"bracket" (#139 eq. 9-11, 13): {"mode": "bracket", "start": [-4, 2], "max_extra_decades": 2,
+"points_per_decade": 4}. --lambda-from <manifest.json> adds row M8prime with the other dataset's
+lambda*(k) from that run, not re-tuned here.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import platform
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -103,10 +109,96 @@ def cohort(
     return counts, keep & (roles == "source"), subset
 
 
+def l2sp_name(lam: float) -> str:
+    return f"L2SP_{lam:g}"
+
+
+def select_by_bracket(
+    search: dict,
+    maes: dict[str, np.ndarray],
+    retention: dict[str, float],
+    replay: Callable[[list[R.Variant]], None],
+) -> dict:
+    """Choose lambda* for one (seed, k) by #139 eq. 9-11; report r per lambda (eq. 13).
+
+    maes holds station MAE for M1, M5 and M7; replay(variants) adds rows to maes and retention.
+    Each lambda is replayed at most once: rows already in maes are reused.
+    """
+
+    def ensure(exponents: list[float]) -> list[str]:
+        names = [l2sp_name(10.0**e) for e in exponents]
+        todo = {n: R.Variant(n, "source", 10.0**e) for n, e in zip(names, exponents)}
+        missing = [v for n, v in todo.items() if n not in maes]
+        if missing:
+            replay(missing)
+        return names
+
+    def probe(decades: list[int]) -> dict[int, np.ndarray]:
+        return {j: maes[n] for j, n in zip(decades, ensure([float(j) for j in decades]))}
+
+    record = E.bracket_decades(
+        probe, maes["M7"], maes["M5"], tuple(search["start"]), search["max_extra_decades"]
+    )
+    if not record["gate2_pass"]:
+        LOGGER.warning("Gate 2 failed: lambda bracket endpoint not reached %s", record)
+    exponents = E.log_grid(record["j_lo"], record["j_hi"], search.get("points_per_decade", 4))
+    names = ensure(exponents)
+    grid = {10.0**e: np.log(maes[n] / maes["M1"]) for e, n in zip(exponents, names)}
+    chosen, best = E.one_se_lambda(grid)
+    probed = [l2sp_name(10.0**j) for j in record["probed_decades"]]
+    return {
+        "lambda_star": chosen,
+        "lambda_best": best,
+        **record,
+        "grid": sorted(grid),
+        "retention_r": {
+            n: retention[n] for n in ["M7", "M5", *sorted(set(probed + names))] if n in retention
+        },
+    }
+
+
+def lambda_from_manifest(path: Path) -> dict:
+    """lambda*(k) per dataset from another run's manifest, geometric median over its seeds."""
+    manifest = json.loads(path.read_text())
+    table: dict[str, dict[int, float]] = {}
+    for dataset, result in manifest["datasets"].items():
+        by_k: dict[int, list[float]] = {}
+        for record in result["lambda"]:
+            by_k.setdefault(int(record["k"]), []).append(float(record["lambda_star"]))
+        table[dataset] = {k: float(np.exp(np.median(np.log(v)))) for k, v in by_k.items()}
+    return {
+        "path": str(path),
+        "sha256": sha256_file(path),
+        "run_id": manifest.get("run_id"),
+        "lambda_star": table,
+    }
+
+
+def cross_dataset_lambda(source: dict, dataset: str, k_grid: list[int]) -> dict[int, float]:
+    """M8': lambda*(k) of the one other dataset in source, not re-tuned on this dataset."""
+    others = [d for d in source["lambda_star"] if d != dataset]
+    if len(others) != 1:
+        raise ValueError(f"--lambda-from needs exactly one dataset other than {dataset}: {others}")
+    table = source["lambda_star"][others[0]]
+    missing = [k for k in k_grid if k not in table]
+    if missing:
+        raise ValueError(f"--lambda-from has no lambda* for k={missing} of {others[0]}")
+    return {k: table[k] for k in k_grid}
+
+
 def run_dataset(
-    cfg: dict, dataset: str, run_dir: Path, data_root: Path, device: str, chronos
+    cfg: dict,
+    dataset: str,
+    run_dir: Path,
+    data_root: Path,
+    device: str,
+    chronos,
+    cross_lambda: dict[int, float] | None = None,
 ) -> dict:
     spec = cfg["datasets"][dataset]
+    search = cfg.get("lambda_search")
+    if search is not None and search.get("mode") != "bracket":
+        raise ValueError(f"unknown lambda_search mode: {search.get('mode')}")
     panel, input_hashes = load_panel(dataset, spec["files"], data_root)
     forced = set(json.loads((ROOT / cfg["forced_source_file"]).read_text())["stations"])
     counts, source_mask, eval_mask = cohort(panel, cfg["salt"], forced, cfg["dev_subset"])
@@ -139,6 +231,7 @@ def run_dataset(
         )
         pretrain_log[seed] = losses
         stage_one: dict[int, dict[str, np.ndarray]] = {}
+        lam_star: dict[int, float] = {}
         for k in cfg["k_grid"]:
             series, cal, scale = k_inputs(ev_flat, ev_cal, t0, k, eval_days)
             preds = R.replay_naive(ev.values, t0, k, eval_days)
@@ -149,22 +242,54 @@ def run_dataset(
                 )
                 LOGGER.info("%s k %d chronos %.0fs", dataset, k, time.time() - chronos_started)
             variants = [R.Variant("M5", "source", trains=False), R.Variant("M7", "source", 0.0)]
-            variants += [R.Variant(f"L2SP_{lam:g}", "source", lam) for lam in cfg["lambda_grid"]]
+            if search is None:
+                variants += [R.Variant(l2sp_name(lam), "source", lam) for lam in cfg["lambda_grid"]]
             if k >= 2:
                 variants.append(R.Variant("M3", "random", 0.0))
-            started = time.time()
-            preds.update(
-                R.replay_neural(
-                    variants, series, cal, scale, k, eval_days, source, settings, seed, device
-                )
-            )
-            LOGGER.info("%s seed %d k %d neural %.0fs", dataset, seed, k, time.time() - started)
-            stage_one[k] = {
-                name: E.station_mae(p, ev.values, mask, t0) for name, p in preds.items()
-            }
+            if cross_lambda is not None:
+                variants.append(R.Variant("M8prime", "source", cross_lambda[k]))
+            maes = {name: E.station_mae(p, ev.values, mask, t0) for name, p in preds.items()}
+            retention: dict[str, float] = {}
 
-        lam_star = {}
+            def replay(batch: list[R.Variant]) -> None:
+                """Replay neural variants for this (seed, k); add station MAE and mean r."""
+                started = time.time()
+                distances: dict[str, np.ndarray] = {}
+                out = R.replay_neural(
+                    batch,
+                    series,
+                    cal,
+                    scale,
+                    k,
+                    eval_days,
+                    source,
+                    settings,
+                    seed,
+                    device,
+                    distances,
+                )
+                maes.update({n: E.station_mae(p, ev.values, mask, t0) for n, p in out.items()})
+                retention.update({n: float(d.mean()) for n, d in distances.items()})
+                LOGGER.info(
+                    "%s seed %d k %d %d variants %.0fs",
+                    dataset,
+                    seed,
+                    k,
+                    len(batch),
+                    time.time() - started,
+                )
+
+            replay(variants)
+            stage_one[k] = maes
+            if search is not None:
+                record = select_by_bracket(search, maes, retention, replay)
+                lam_star[k] = record["lambda_star"]
+                maes["M8"] = maes[l2sp_name(lam_star[k])]
+                lambda_table.append({"dataset": dataset, "seed": seed, "k": k, **record})
+
         for k, maes in stage_one.items():
+            if k in lam_star:  # already chosen by bracketing
+                continue
             grid = {lam: np.log(maes[f"L2SP_{lam:g}"] / maes["M1"]) for lam in cfg["lambda_grid"]}
             chosen, best = E.one_se_lambda(grid)
             lam_star[k] = chosen
@@ -252,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-chronos", action="store_true")
     parser.add_argument("--seeds", type=int, nargs="+", help="Override config seeds (recorded)")
     parser.add_argument("--datasets", nargs="+", help="Run only these datasets (recorded)")
+    parser.add_argument(
+        "--lambda-from",
+        help="manifest.json of another dataset's dev run; adds row M8prime with its lambda*(k)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
@@ -262,6 +391,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.datasets:
         cfg["datasets"] = {d: cfg["datasets"][d] for d in args.datasets}
         overrides["datasets"] = args.datasets
+    lambda_from, cross_lambda = None, {d: None for d in cfg["datasets"]}
+    if args.lambda_from:
+        lambda_from = lambda_from_manifest(Path(args.lambda_from))
+        cross_lambda = {
+            d: cross_dataset_lambda(lambda_from, d, cfg["k_grid"]) for d in cfg["datasets"]
+        }
+        lambda_from["used"] = cross_lambda
     version = code_version()
     stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     seeds = "-".join(str(x) for x in cfg["seeds"])
@@ -279,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
     import torch
 
     results = {
-        d: run_dataset(cfg, d, run_dir, Path(args.data_root), args.device, chronos)
+        d: run_dataset(cfg, d, run_dir, Path(args.data_root), args.device, chronos, cross_lambda[d])
         for d in cfg["datasets"]
     }
     rows = [r for res in results.values() for r in res["rows"]]
@@ -294,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
         "acceptance_scope": "Dev-subset end-to-end run with provisional (untuned) training settings; not a final result.",
         "config": cfg,
         "cli_overrides": overrides,
+        "lambda_from": lambda_from,
         "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
         "code_version": version,
         "runtime": {
