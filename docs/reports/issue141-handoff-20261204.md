@@ -30,11 +30,14 @@ analysis and the lock step.
 1. **Collect CHARGED seeds 0 and 2** (after about 11:15 on 2026-12-04). In each Kaggle notebook,
    open the Output tab and download `runs_charged_v3_s0.zip` / `runs_charged_v3_s2.zip`. Unzip
    into `TFL-EV-runs/`. Check that each run has a manifest and a metrics file for all seven k.
-2. **Run CHARGED seed 1.** As soon as a Kaggle GPU slot is free, open draft `notebook16a6a4664b`
-   → Save Version → Save & Run All (GPU T4 x2). It takes about 9 h. Alternative: run the
-   `notebooks/coldstart_jobs/v3-kgroups/*charged*_s1_*` notebooks in parallel on Colab (one per
-   account, about 1 h each), then the `*_s1_m9` notebook. Do not push changes under
-   `ev_coldstart/` or `tools/` while k-group jobs of one seed are running.
+2. **Run CHARGED seed 1 on your own Kaggle account.** The original author can no longer run
+   jobs. In Kaggle: New Notebook → File → Import Notebook → GitHub/URL →
+   `https://github.com/HungLD9505/adaptive-retention-ev/blob/feat/141-p1-data/notebooks/coldstart_jobs/v3/kaggle_e2e-dev-v3_charged_s1.ipynb`.
+   Settings: Accelerator GPU T4 x2, Internet on. Then Save Version → Save & Run All (Commit).
+   It takes about 9 h; the output is `runs_charged_v3_s1.zip` in the Output tab. Alternative: the
+   `notebooks/coldstart_jobs/v3-kgroups/*charged*_s1_*` notebooks in parallel on several Colab
+   accounts (about 1 h each), then `*_s1_m9`. Do not push changes under `ev_coldstart/` or
+   `tools/` while k-group jobs of one seed are running.
 3. **Combined dev-v3 analysis** of all six runs:
    `python -m tools.coldstart_analyze --run <6 run dirs> --out TFL-EV-runs/analysis-dev-v3`.
    Note that the Kaggle runs record commit `91900ed` and UrbanEV runs `557e9e6`;
@@ -81,10 +84,12 @@ analysis and the lock step.
   the next owner a zip of the three UrbanEV dev-v3 run folders
   (`coldstart-20261203T14*-557e9e6-s{0,1,2}`), `analysis-dev-v3-urbanev`, and the CHARGED dev-v3
   runs once collected. Share it through a private drive, not git.
-- **Kaggle access.** The three Kaggle notebooks (`notebook3b363d7c82`, `kaggle-u12`, draft
-  `notebook16a6a4664b`) are in the original author's Kaggle account. Either the author downloads
-  the two output zips and submits seed 1, or shares the notebooks with the next owner as
-  collaborators. Kaggle GPU quota is per account (30 h/week, at most 2 GPU sessions at once).
+- **Kaggle access.** Seeds 0 and 2 run in the original author's Kaggle account
+  (`notebook3b363d7c82` and `kaggle-u12`). They finish server-side even if the author's laptop is
+  off. The notebooks are shared with the next owner as collaborators so the next owner can
+  download `runs_charged_v3_s0.zip` and `runs_charged_v3_s2.zip` from each Output tab. If a job
+  fails or is cut, rerun that seed on your own account as in step 2 (use the `_s0` / `_s2`
+  notebook files). The draft `notebook16a6a4664b` (seed 1) will not be submitted by the author.
 - **Colab k-group notebooks** in `notebooks/coldstart_jobs/v3-kgroups/` clone the public branch
   and run from any Google account; data download instructions are in each notebook.
 
