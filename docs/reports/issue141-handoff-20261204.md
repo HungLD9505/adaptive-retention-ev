@@ -176,7 +176,7 @@ PY
 | `role` | `dev` for dev-v3, `final` for final runs |
 | `lock` | `null` for dev; the committed lock for final |
 | k | `[1, 2, 4, 7, 14, 28, 56]` |
-| Rows | M1, M2, M3, M5, M7, M8, M9, M11 (plus M10 and the `L2SP_*` curve); M3 starts at k = 2 |
+| Rows | M1, M2, M3, M5, M7, M8, M9, M11 and the `L2SP_*` curve; M10 in final runs only; M3 starts at k = 2 |
 | Stations | UrbanEV dev 285; CHARGED dev and all final counts must match the cohort tables in thesis ch03 and the manifest |
 | NaN MAE | 0 |
 | Seeds | dev-v3: 3 per dataset; final: 5 per dataset (0–4) |
