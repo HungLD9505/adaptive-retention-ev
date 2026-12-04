@@ -106,7 +106,9 @@ class LockTests(unittest.TestCase):
             root = Path(tmp)
             forced = root / "forced.json"
             forced.write_text(json.dumps({"stations": []}))
-            cfg = final_config(root / "hourly.csv", forced)
+            csv = root / "hourly.csv"
+            csv.touch()
+            cfg = final_config(csv, forced)
             config = root / "final.json"
             config.write_text(json.dumps({**cfg, "locked": False}))
             with self.assertRaises(L.LockError):
@@ -119,6 +121,10 @@ class LockTests(unittest.TestCase):
                 L.write_lock(config, plan=str(forced))
             path = L.write_lock(config)
             self.assertEqual(path, root / "locks" / "final.lock.json")
+            self.assertEqual(L.verify_lock(config)["input_sha256"][str(csv)], L.sha256_file(csv))
+            csv.write_text("changed input")
+            with self.assertRaisesRegex(L.LockError, "hourly inputs do not match"):
+                L.verify_lock(config)
             with self.assertRaises(L.LockError):  # never overwritten
                 L.write_lock(config)
 

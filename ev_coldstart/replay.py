@@ -26,6 +26,7 @@ from ev_coldstart.model import (
 
 HOURS = 24
 WINDOW = 2 * HOURS
+WINDOW_SAMPLING = "station-seed-k-v1"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -151,16 +152,29 @@ def _adam(params: Params, lr: float, device: str) -> torch.optim.Adam:
 
 
 def _train(
-    params, anchor, lam, series, calendar, available, steps, settings, optimizer, rng, local, scaler
+    params,
+    anchor,
+    lam,
+    series,
+    calendar,
+    available,
+    steps,
+    settings,
+    optimizer,
+    station_rngs,
+    local,
+    scaler,
 ):
     """local[row] = index of the row's station inside the chunk; its variants share windows."""
     pairs = available - WINDOW + 1
     if pairs <= 0 or steps <= 0:
         return
-    stations = int(local.max()) + 1
-    for _ in range(steps):
-        draw = torch.randint(0, pairs, (stations, settings.batch_windows), generator=rng)
-        starts = draw.to(series.device)[local]
+    draws = np.stack(
+        [rng.integers(pairs, size=(steps, settings.batch_windows)) for rng in station_rngs],
+        axis=1,
+    )
+    for draw in draws:
+        starts = torch.as_tensor(draw, device=series.device)[local]
         inputs, z, target, mask = _windows(series[:, :available], calendar[:, :available], starts)
         with torch.autocast("cuda", dtype=torch.float16, enabled=scaler.is_enabled()):
             prediction = forward(params, inputs, z)
@@ -217,7 +231,14 @@ def replay_neural(
         trains = torch.tensor([v.trains for v, _ in chunk], device=device, dtype=torch.float32)
         optimizer = _adam(params, settings.lr, device)
         scaler = torch.amp.GradScaler("cuda", enabled=_amp_on(settings, device))
-        rng = torch.Generator().manual_seed(seed * 7919 + k * 101 + start)
+        # Replay groups have different variant counts. Give each station its own stream so
+        # batching cannot change its windows across free, constant-lambda and scheduled runs.
+        first_station = chunk[0][1]
+        last_station = chunk[-1][1]
+        station_rngs = [
+            np.random.default_rng([seed, k, station])
+            for station in range(first_station, last_station + 1)
+        ]
         frozen_rows = not bool(trains.all())
         adapted = False
         chunk_started = time.time()
@@ -248,7 +269,7 @@ def replay_neural(
                     steps,
                     settings,
                     optimizer,
-                    rng,
+                    station_rngs,
                     local,
                     scaler,
                 )

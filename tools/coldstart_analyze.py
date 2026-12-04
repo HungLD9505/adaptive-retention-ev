@@ -18,6 +18,7 @@ from scipy import stats
 
 from ev_coldstart import data as D
 from ev_coldstart.evaluate import hodges_lehmann, primary_test, sign_test, symmetry_test
+from tools.coldstart_inputs import sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRASTS = {
@@ -357,9 +358,44 @@ def report(
     (out / "report.md").write_text("\n".join(lines))
 
 
+def validate_final_manifests(runs: list[Path], manifests: list[dict]) -> None:
+    """Require a common lock and exactly one run for every declared dataset, seed and k."""
+    first_lock = manifests[0].get("lock") or {}
+    coverage = first_lock.get("coverage")
+    if coverage is None:
+        raise ValueError("Final manifests require a lock with declared coverage")
+    identity = {key: value for key, value in first_lock.items() if key != "path"}
+    expected = {
+        (dataset, seed, k)
+        for dataset in coverage["datasets"]
+        for seed in coverage["seeds"]
+        for k in coverage["k_grid"]
+    }
+    seen: set[tuple[str, int, int]] = set()
+    for run, manifest in zip(runs, manifests):
+        lock = {key: value for key, value in (manifest.get("lock") or {}).items() if key != "path"}
+        if lock != identity or manifest["config_sha256"] != identity["config_sha256"]:
+            raise ValueError(f"{run}: Final lock differs across runs")
+        if manifest.get("station_mae_sha256") != sha256_file(run / "station_mae.csv"):
+            raise ValueError(f"{run}: station scores do not match the manifest")
+        cfg = manifest["config"]
+        ks = manifest["cli_overrides"].get("k_list", cfg["k_grid"])
+        cells = {(d, s, k) for d in cfg["datasets"] for s in cfg["seeds"] for k in ks}
+        if not cells <= expected or seen & cells:
+            raise ValueError(f"{run}: unexpected or overlapping Final coverage")
+        seen.update(cells)
+    if seen != expected:
+        raise ValueError(f"Missing Final cells: {sorted(expected - seen)}")
+
+
 def merged_manifest(runs: list[Path]) -> dict:
     """Combine run manifests (one per dataset/seed job) into one view for the report."""
     manifests = [json.loads((run / "manifest.json").read_text()) for run in runs]
+    roles = {m.get("role", "dev") for m in manifests}
+    if len(roles) != 1:
+        raise ValueError("Cannot combine dev and Final runs")
+    if roles == {"final"}:
+        validate_final_manifests(runs, manifests)
     config = dict(manifests[0]["config"])
     config["datasets"] = {}
     datasets: dict = {}

@@ -254,17 +254,26 @@ def kaggle_notebook(job: Job, branch: str) -> dict:
     archive = archive[: -len(".zip")] + ks + ("_m9" if job.m9 else "") + ".zip"
     command = f"""
 %%bash
+set -eu
 cd {work}/TFL-EV
+mkdir -p {work}/runs
+pids=()
 for pair in {pairs}; do
   set -- $pair
   python -m tools.coldstart_e2e --config {job.config} --out {work}/runs \\
     --data-root {work}/TFL-EV --device $2{role} \\
     > {work}/e2e_seed$1.log 2>&1 &
+  pids+=("$!")
 done
-wait
+failed=0
+for pid in "${{pids[@]}}"; do
+  wait "$pid" || failed=1
+done
 tail -n 20 {work}/e2e_seed*.log
 cp {work}/e2e_seed*.log {work}/runs/
-cd {work} && zip -qr {archive} runs && rm -rf {work}/TFL-EV/data
+cd {work}
+zip -qr {archive} runs
+exit "$failed"
 """
     note = f"\n{FINAL_NOTE}" if job.role == "final" else ""
     sources = []

@@ -44,10 +44,10 @@ analysis and the lock step.
    `ev_coldstart/` is identical between them. Report the mix.
 4. **Lock the final config** (`configs/coldstart/e2e-final-v1.json`):
    `python -m tools.coldstart_lock propose-grid --config configs/coldstart/e2e-final-v1.json --manifests <6 manifests> --write`,
-   then `fill-lambda`, set `"locked": true`, commit, run `lock`, commit the lock file. After
+   then `fill-lambda`, set `"locked": true`, commit, run `lock --config configs/coldstart/e2e-final-v1.json --data-root <prepared-data-root>`, and commit the lock file. After
    this, do not change the method or the config; any change is a new config version reviewed
    separately (AGENTS.md).
-5. **Generate the final notebooks:** `python -m tools.make_job_notebooks --config configs/coldstart/e2e-final-v1.json --role final --k-groups 1,2 4 7 14 28 56 --platform <colab|kaggle> --branch <branch> --out-dir <dir>`,
+5. **Generate the final notebooks:** `python -m tools.make_job_notebooks --config configs/coldstart/e2e-final-v1.json --datasets urbanev charged --seeds 0 1 2 3 4 --role final --k-groups 1,2 4 7 14 28 56 --platform <colab|kaggle> --seeds-per-job 1 --branch <branch> --out-dir <dir>`,
    one job per (dataset, seed, k group). `--role final` adds the shared Chronos cache for M11
    automatically. Budget: 5 seeds × 2
    datasets, all stations (decision of 2026-12-03: do not cut seeds or stations; add GPUs or
@@ -111,6 +111,14 @@ analysis and the lock step.
 5. **Team review.** Each member reads the final PDF and the slides before submission.
 
 ## Rules for the next owner (read before step 1)
+
+### Matched-window follow-up
+
+The submitted CHARGED implementation pretrains one model on pooled source stations. Record the
+pool in the protocol and thesis when interpreting CHARGED. Keep the original author’s running
+notebooks and all archived outputs intact. This follow-up gives each station a replay RNG stream
+independent of variant batching. The original dev-v3 artifacts document the original sampler.
+Reproduce dev under the matched-window sampler before proposing a grid or filling final λ values.
 
 These come from AGENTS.md and the #139 framework. Breaking one makes the final result invalid or
 unreviewable.

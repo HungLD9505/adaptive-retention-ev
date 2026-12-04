@@ -123,7 +123,7 @@ class FinalSplitEquivalence(unittest.TestCase):
         import pandas as pd
 
         from tests.test_coldstart_final import final_config
-        from tools import coldstart_e2e
+        from tools import coldstart_analyze, coldstart_e2e
         from tools import coldstart_lock as L
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -140,14 +140,22 @@ class FinalSplitEquivalence(unittest.TestCase):
             self.assertEqual(coldstart_e2e.main([*base, "--out", str(root / "full")]), 0)
             split = [*base, "--out", str(root / "split")]
             self.assertEqual(coldstart_e2e.main([*split, "--k-list", "7"]), 0)
+            with self.assertRaisesRegex(ValueError, "Missing Final cells"):
+                coldstart_analyze.merged_manifest(list((root / "split").iterdir()))
             self.assertEqual(coldstart_e2e.main([*split, "--k-list", "7"]), 1)  # repeat guard
             self.assertEqual(coldstart_e2e.main([*split, "--k-list", "2", "7"]), 1)
             self.assertEqual(coldstart_e2e.main([*split, "--k-list", "2"]), 0)
             self.assertEqual(coldstart_e2e.main(split), 1)  # every k already ran
-            tables = [pd.read_csv(r / "station_mae.csv") for r in (root / "split").iterdir()]
+            parts = list((root / "split").iterdir())
+            coldstart_analyze.merged_manifest(parts)
+            tables = [pd.read_csv(r / "station_mae.csv") for r in parts]
             expected = pd.read_csv(next((root / "full").iterdir()) / "station_mae.csv")
             self.assertIn("M9", set(expected.method))
             pd.testing.assert_frame_equal(sorted_rows(pd.concat(tables)), sorted_rows(expected))
+            scores = parts[0] / "station_mae.csv"
+            scores.write_bytes(scores.read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, "station scores do not match"):
+                coldstart_analyze.merged_manifest(parts)
 
 
 class FinalGuardPerK(unittest.TestCase):

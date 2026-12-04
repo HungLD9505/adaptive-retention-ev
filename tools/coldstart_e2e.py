@@ -557,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.lambda_from or args.no_chronos:
             parser.error("--role final takes lambda* from the locked config and needs Chronos")
         try:
-            lock = L.verify_lock(Path(args.config))
+            lock = L.verify_lock(Path(args.config), Path(args.data_root))
         except L.LockError as error:
             print(f"refused: final run not allowed: {error}")
             return 1
@@ -664,6 +664,8 @@ def main(argv: list[str] | None = None) -> int:
         "lambda_from": lambda_from,
         "chronos_cache": args.chronos_cache,
         "config_sha256": config_sha256,
+        "station_mae_sha256": sha256_file(run_dir / "station_mae.csv"),
+        "window_sampling": R.WINDOW_SAMPLING,
         "code_version": version,
         "runtime": {
             "python": sys.version,

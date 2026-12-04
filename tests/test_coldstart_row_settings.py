@@ -156,9 +156,9 @@ class RowSettingsLockTests(unittest.TestCase):
             tuned = root / "tuned.json"
             per_row_settings(tuned, {**TRAIN, "daily_steps": 3})
             config = root / "final.json"
-            config.write_text(
-                json.dumps({**final_config(root / "x.csv", forced), "train_from": str(tuned)})
-            )
+            csv = root / "x.csv"
+            csv.touch()
+            config.write_text(json.dumps({**final_config(csv, forced), "train_from": str(tuned)}))
             L.write_lock(config)
             lock = L.verify_lock(config)
             self.assertIn(str(tuned), lock["referenced_sha256"])

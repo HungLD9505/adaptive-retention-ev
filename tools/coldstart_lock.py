@@ -26,7 +26,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tools.coldstart_inputs import ROOT, lambda_from_manifests, resolve
+from tools.coldstart_inputs import ROOT, lambda_from_manifests, resolve, sha256_file
 
 DEFAULT_PLAN = "docs/data/COLDSTART_ANALYSIS_PLAN.md"
 ANALYSIS_CODE = "tools/coldstart_analyze.py"
@@ -72,6 +72,24 @@ def lock_path(config: Path) -> Path:
 
 def referenced_files(cfg: dict) -> list[str]:
     return [cfg["forced_source_file"], *([cfg["train_from"]] if cfg.get("train_from") else [])]
+
+
+def execution_hashes() -> dict[str, str]:
+    """Fingerprint the executed cold-start Python files across Windows and Linux checkouts."""
+    paths = sorted((ROOT / "ev_coldstart").glob("*.py"))
+    paths += sorted((ROOT / "tools").glob("coldstart_*.py"))
+    return {
+        path.relative_to(ROOT).as_posix(): sha256_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+        for path in paths
+    }
+
+
+def input_hashes(cfg: dict, data_root: Path) -> dict[str, str]:
+    names = sorted({name for spec in cfg["datasets"].values() for name in spec["files"]})
+    try:
+        return {name: sha256_file(data_root / name) for name in names}
+    except OSError as error:
+        raise LockError(f"could not read a configured hourly input: {error}") from error
 
 
 def _placeholders(value, where: str = "") -> list[str]:
@@ -121,7 +139,7 @@ def committed_unchanged(path: Path) -> bool:
     )
 
 
-def build_lock(config: Path, plan: str = DEFAULT_PLAN) -> dict:
+def build_lock(config: Path, plan: str = DEFAULT_PLAN, data_root: Path = ROOT) -> dict:
     cfg = json.loads(config.read_bytes())
     problems = final_config_problems(cfg)
     plan_path = resolve(plan)
@@ -141,6 +159,13 @@ def build_lock(config: Path, plan: str = DEFAULT_PLAN) -> dict:
         "analysis_plan_sha256": sha256_bytes(plan_path.read_bytes()),
         "analysis_code": ANALYSIS_CODE,
         "analysis_code_sha256": sha256_bytes(resolve(ANALYSIS_CODE).read_bytes()),
+        "execution_sha256": execution_hashes(),
+        "input_sha256": input_hashes(cfg, data_root),
+        "coverage": {
+            "datasets": sorted(cfg["datasets"]),
+            "seeds": cfg["seeds"],
+            "k_grid": cfg["k_grid"],
+        },
         "referenced_sha256": {
             f: sha256_bytes(resolve(f).read_bytes()) for f in referenced_files(cfg)
         },
@@ -149,17 +174,17 @@ def build_lock(config: Path, plan: str = DEFAULT_PLAN) -> dict:
     }
 
 
-def write_lock(config: Path, plan: str = DEFAULT_PLAN) -> Path:
+def write_lock(config: Path, plan: str = DEFAULT_PLAN, data_root: Path = ROOT) -> Path:
     path = lock_path(config)
     if path.exists():
         raise LockError(f"{path} already exists; a lock is never overwritten")
-    record = build_lock(config, plan)
+    record = build_lock(config, plan, data_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1) + "\n")
     return path
 
 
-def verify_lock(config: Path) -> dict:
+def verify_lock(config: Path, data_root: Path = ROOT) -> dict:
     """Raise LockError unless config, analysis plan, analysis code and inputs match the lock."""
     path = lock_path(config)
     if not path.exists():
@@ -177,6 +202,10 @@ def verify_lock(config: Path) -> dict:
     code = resolve(lock["analysis_code"])
     if sha256_bytes(code.read_bytes()) != lock["analysis_code_sha256"]:
         problems.append(f"{lock['analysis_code']} changed after locking")
+    if lock.get("execution_sha256") != execution_hashes():
+        problems.append("cold-start execution code does not match the lock")
+    if not problems and lock.get("input_sha256") != input_hashes(cfg, data_root):
+        problems.append("hourly inputs do not match the lock")
     for name, digest in lock["referenced_sha256"].items():
         if not resolve(name).exists() or sha256_bytes(resolve(name).read_bytes()) != digest:
             problems.append(f"referenced file {name} does not match the lock")
@@ -190,6 +219,7 @@ def fill_dev_lambda(config: Path, manifests: list[Path]) -> dict:
     cfg = json.loads(config.read_text())
     if cfg.get("locked"):
         raise LockError("config is locked; dev lambda* can only be filled before locking")
+    verify_dev_sources(cfg, manifests)
     pooled = lambda_from_manifests(manifests)
     cfg["dev_lambda_star"] = {
         "rule": "geometric median of dev lambda*(k) over dev seed runs (#139 eq. 11)",
@@ -202,6 +232,43 @@ def fill_dev_lambda(config: Path, manifests: list[Path]) -> dict:
     }
     config.write_text(json.dumps(cfg, indent=2) + "\n")
     return cfg["dev_lambda_star"]
+
+
+def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
+    """Accept λ only from the matched-window dev runs with complete 0–2 seed coverage."""
+    from ev_coldstart.replay import WINDOW_SAMPLING
+
+    expected = {(d, s, k) for d in cfg["datasets"] for s in (0, 1, 2) for k in cfg["k_grid"]}
+    seen: set[tuple[str, int, int]] = set()
+    inputs: dict[str, dict] = {}
+    config_sha = None
+    for path in paths:
+        m = json.loads(path.read_bytes())
+        if m.get("role") != "dev" or m.get("window_sampling") != WINDOW_SAMPLING:
+            raise LockError(f"{path}: expected a matched-window dev manifest")
+        if m.get("code_version", {}).get("dirty") is not False or not m.get("config_sha256"):
+            raise LockError(f"{path}: expected committed dev code and a config hash")
+        config_sha = config_sha or m["config_sha256"]
+        if m["config_sha256"] != config_sha:
+            raise LockError(f"{path}: dev configs differ")
+        for dataset, info in m["datasets"].items():
+            if not info["lambda"] and m.get("m9_from"):
+                continue
+            if (
+                not info.get("input_sha256")
+                or inputs.setdefault(dataset, info["input_sha256"]) != info["input_sha256"]
+            ):
+                raise LockError(f"{path}: dev hourly inputs differ for {dataset}")
+            for row in info["lambda"]:
+                cell = (dataset, int(row["seed"]), int(row["k"]))
+                if cell not in expected or cell in seen:
+                    raise LockError(f"{path}: unexpected or duplicate dev cell {cell}")
+                lam = float(row["lambda_star"])
+                if not math.isfinite(lam) or lam <= 0:
+                    raise LockError(f"{path}: invalid λ* for {cell}")
+                seen.add(cell)
+    if seen != expected:
+        raise LockError(f"Missing dev λ cells: {sorted(expected - seen)}")
 
 
 GRID_RULE = (
@@ -271,19 +338,23 @@ def main(argv: list[str] | None = None) -> int:
     lock = sub.add_parser("lock", help="create the lock file for a locked final config")
     lock.add_argument("--config", required=True)
     lock.add_argument("--plan", default=DEFAULT_PLAN, help="committed analysis plan (repo path)")
+    lock.add_argument("--data-root", type=Path, default=ROOT, help="root of prepared hourly data")
     args = parser.parse_args(argv)
     try:
         if args.command == "fill-lambda":
             table = fill_dev_lambda(Path(args.config), [Path(m) for m in args.manifests])
             print(json.dumps(table, indent=1))
         elif args.command == "propose-grid":
-            proposal = propose_lambda_grid([Path(m) for m in args.manifests])
+            manifests = [Path(m) for m in args.manifests]
+            cfg = json.loads(Path(args.config).read_bytes())
+            verify_dev_sources(cfg, manifests)
+            proposal = propose_lambda_grid(manifests)
             print(json.dumps(proposal, indent=1))
             if args.write:
                 write_lambda_grid(Path(args.config), proposal)
                 print(f"lambda_grid written to {args.config}")
         else:
-            print(f"lock written: {write_lock(Path(args.config), args.plan)}")
+            print(f"lock written: {write_lock(Path(args.config), args.plan, args.data_root)}")
     except LockError as error:
         print(f"refused: {error}")
         return 1

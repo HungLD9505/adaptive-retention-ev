@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.test_coldstart_e2e import HAS_TORCH, write_fixture
 
@@ -114,6 +115,43 @@ class BackboneTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             TrainSettings(8, 8, 0.01, 8, 1, 1, 4, backbone="tcn")
+
+    def test_replay_uses_the_same_windows_across_variant_batches(self) -> None:
+        import numpy as np
+
+        from ev_coldstart import replay
+
+        settings = replay.TrainSettings(6, 7, 0.01, 6, 3, 2, 4, backbone="dlinear")
+        k, days = 3, 2
+        series = np.repeat(np.arange(1, 6, dtype=np.float32)[:, None], (k + days) * 24, 1)
+        calendar = np.zeros((5, (k + days) * 24, 32), dtype=np.float32)
+        scale = np.ones(5, dtype=np.float32)
+        source = {name: value[:1].float() for name, value in self._params("dlinear").items()}
+        gather = replay._windows
+
+        def recorded_windows(variants: list[replay.Variant]) -> dict:
+            recorded: dict = {}
+
+            def capture(values, calendar_slice, starts):
+                for row, window_starts in zip(values, starts):
+                    station = int(row[0])
+                    recorded.setdefault(station, []).append(window_starts.tolist())
+                return gather(values, calendar_slice, starts)
+
+            with patch.object(replay, "_windows", side_effect=capture):
+                replay.replay_neural(
+                    variants, series, calendar, scale, k, days, source, settings, 3, "cpu"
+                )
+            return recorded
+
+        free = replay.Variant("M7", "source")
+        retention = replay.Variant("M8", "source", 0.2)
+        alone = recorded_windows([free])
+        grouped = recorded_windows([free, retention])
+        self.assertEqual(len(alone), 5)
+        self.assertNotEqual(alone[1], alone[2])
+        for station, starts in alone.items():
+            self.assertEqual(grouped[station], [start for start in starts for _ in range(2)])
 
 
 @unittest.skipUnless(HAS_TORCH, "torch not installed")
