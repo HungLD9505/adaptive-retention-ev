@@ -4,15 +4,19 @@
 
 Table~\ref{tab:a-register} lists every number in the method that has no direct literature reference, with its kind and reason. All other constants in the earlier version of this project were removed.
 
-\begin{table}[H]
-\centering
-\small
-\caption{Register of numbers without a direct reference.}
-\label{tab:a-register}
-\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.2\linewidth} >{\raggedright\arraybackslash}p{0.27\linewidth} >{\raggedright\arraybackslash}X}
+\begingroup\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.18\linewidth} >{\raggedright\arraybackslash}p{0.26\linewidth} >{\raggedright\arraybackslash}p{0.50\linewidth}@{}}
+\caption{Register of numbers without a direct reference.}\label{tab:a-register} \\
 \toprule
 Kind & Item & Reason or check \\
 \midrule
+\endfirsthead
+\toprule
+Kind & Item & Reason or check \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
 Data facts & 12, 24, 7, 168 & Units of time (five-minute steps per hour, hours per day, days per week, hours per week). \\
 Design choice \TagOurs & 24\,h input window, 1\,h stride, two-layer MLP head, clipping at 0, M2 fallback & One source model serves every $k\ge 2$; few target pairs; energy cannot be negative. \\
 Design choice, literature-anchored & $k\in\{1,2,4,7,14,28,56\}$ & Dense at the start and sparser later, as in Banda et al.~\cite{banda2021}; covers two weeks~\cite{ali2024}; close to log-spaced~\cite{viering2022}; whole weeks from 7 days; 56 is the largest doubling that fits before $T_0$. \\
@@ -20,14 +24,13 @@ Design choice \TagOurs & $T_0$ at the dataset midpoint & Equal halves for pretra
 Design choice \TagOurs & Split thresholds 0.6 and 0.8 & About 60/20/20 source/dev/final. \\
 Design choice \TagOurs & DLinear moving-average kernel 5 & The original kernel of 25~\cite{zeng2023dlinear} exceeds the 24-step input. \\
 Design choice \TagOurs & M9 interpolation, retention distance $r$, RQ3 features & No new constants; features use only the $k$ prefix days. \\
-Compute budget & 5 final seeds, 3 development seeds; 4 $\lambda$ points per decade; bracketing start range (decades $-4$ to $3$) and extension limit (3 decades) in the development configuration; TPE trial count, search ranges and objective $k$ values; tuning subset size & Declared as budgets. TPE: 15 trials per (dataset, backbone) for M7 and per dataset for M3; learning rate log-uniform in $[10^{-4},10^{-2}]$, hidden size $\{32,64,128\}$, initial steps $\{50,100,200\}$, daily steps $\{5,10,20\}$; objective $k\in\{2,7,28\}$; tuning subset of 50 dev stations per dataset (\texttt{configs/coldstart/tune-dev-v1.json}; runs in Table~\ref{tab:r-tuning}). Bracketing start range and extension limit from \texttt{configs/coldstart/e2e-dev-v3.json}. Sensitivity on dev: 3 vs 5 seeds, 4 vs 8 points per decade \todo{sensitivity results}. \\
+Compute budget & 5 final seeds, 3 development seeds; 4 $\lambda$ points per decade; bracketing start range (decades $-4$ to $3$) and extension limit (3 decades) in the development configuration; TPE trial count, search ranges and objective $k$ values; tuning subset size & Declared as budgets. TPE: 15 trials per (dataset, backbone) for M7 and per dataset for M3; learning rate log-uniform in $[10^{-4},10^{-2}]$, hidden size $\{32,64,128\}$, initial steps $\{50,100,200\}$, daily steps $\{5,10,20\}$; objective $k\in\{2,7,28\}$; tuning subset of 50 dev stations per dataset (\texttt{configs/\allowbreak{}coldstart/\allowbreak{}tune-\allowbreak{}dev-\allowbreak{}v1.json}; runs in Table~\ref{tab:r-tuning}). Bracketing start range and extension limit from \texttt{configs/\allowbreak{}coldstart/\allowbreak{}e2e-\allowbreak{}dev-\allowbreak{}v3.json}. Sensitivity on dev: 3 vs 5 seeds, 4 vs 8 points per decade \todo{sensitivity results}. \\
 Fixed training settings \TagOurs & Source pretraining: 3000 Adam steps of 2048 windows at learning rate $10^{-3}$; 128 windows per station per target step; head width 64 & Not tuned; the same values are in the tuning, development (dev-v3) and current unlocked final configurations. \todo{confirm values in the locked final configuration} \\
-Design choice \TagOurs & Backbone tie rule: DLinear $<$ GRU $<$ LSTM within a tolerance & Prefers the simpler backbone when tuning cannot separate them. Tolerance 0 (\texttt{configs/coldstart/tuned-settings-v1.json}), so only exact ties count. \\
+Design choice \TagOurs & Backbone tie rule: DLinear $<$ GRU $<$ LSTM within a tolerance & Prefers the simpler backbone when tuning cannot separate them. Tolerance 0 (\texttt{configs/\allowbreak{}coldstart/\allowbreak{}tuned-\allowbreak{}settings-\allowbreak{}v1.json}), so only exact ties count. \\
 Analysis rule \TagOurs & At least 6 paired stations per contrast; at least 10 stations per RQ3 correlation; symmetry diagnostic at level 0.05 & Six is the smallest number at which a two-sided sign or signed-rank test can reach $p<0.05$; 10 is a floor for a rank correlation. \\
 Convention & 95\% level, 80\% power & \cite{fisher1925,cohen1988}. \\
-\bottomrule
-\end{tabularx}
-\end{table}
+\end{longtable}
+\endgroup
 
 \section{Equation map}
 
@@ -38,6 +41,7 @@ Table~\ref{tab:a-eqmap} maps the 23 numbered equations of the framework (issue \
 \small
 \caption{Framework equations, thesis equations and source tags.}
 \label{tab:a-eqmap}
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{rlll}
 \toprule
 Framework & Content & Thesis & Tag \\

@@ -94,7 +94,7 @@ y_{s,d-1,h}, & \text{otherwise}.
 
 \section{Training}\label{sec:m-training}
 
-\paragraph{Source pretraining.} For each dataset and backbone, one shared model is trained on all source stations, using only data before $T_0$. Each step draws a minibatch of (station, window start) pairs uniformly at random and minimises the mean absolute error of the scaled forecast over the valid target cells, with Adam~\cite{kingma2015} \TagRef. No penalty is used. The result is $\theta_\src$.
+\paragraph{Source pretraining.} For each dataset and backbone, one shared model is trained on all source stations, using only data before $T_0$. The CHARGED source checkpoint pools source stations across its cities. Its contrasts therefore estimate transfer from that pooled source model. Each step draws a minibatch of (station, window start) pairs uniformly at random and minimises the mean absolute error of the scaled forecast over the valid target cells, with Adam~\cite{kingma2015} \TagRef. No penalty is used. The result is $\theta_\src$.
 
 \paragraph{Target fine-tuning with L2-SP.} A transferred target model starts at $\theta_\src$ and minimises \TagRef{}~\cite{li2018}
 \begin{equation}

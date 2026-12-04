@@ -2,7 +2,7 @@
 
 \section{Problem}\label{sec:problem}
 
-When an electric vehicle (EV) charging station opens, its operator has few records of how much energy the station delivers in each hour. A day-ahead forecast of that demand is nevertheless useful for planning, for example for scheduling grid capacity or staff. This thesis studies one concrete version of the problem. At the end of each day, the forecaster must predict the energy in kWh delivered in each of the next 24 hours at one station. The station has only $k$ days of its own hourly history before a fixed cut date $T_0$, with $k$ between 1 and 56. Other stations in the same city have months of history before $T_0$.
+When an electric vehicle (EV) charging station opens, its operator has few records of how much energy the station delivers in each hour. A day-ahead forecast of that demand is nevertheless useful for planning, for example for scheduling grid capacity or staff. This thesis studies one concrete version of the problem. At the end of each day, the forecaster must predict the energy in kWh delivered in each of the next 24 hours at one station. The station has only $k$ days of its own hourly history before a fixed cut date $T_0$, with $k$ between 1 and 56. Established stations in the same dataset have months of history before $T_0$. CHARGED pools its source stations across cities.
 
 Three options are available to such a forecaster. It can use a simple rule, such as repeating yesterday's hourly profile. It can fit a model on the station's own few days only. Or it can start from a model trained on the other stations, called the \emph{source}, and adapt it to the new station, called the \emph{target}. This last option is transfer learning. A fourth option has become available recently: a pretrained time-series foundation model, such as Chronos-2, can forecast the station's next day from its short history without any training on EV data~\cite{ansari2025chronos2}.
 
@@ -27,7 +27,7 @@ This is a statement about the studies found, not a proof that such work does not
 The title keeps the word \emph{adaptive}. In this thesis it has one precise meaning: the retention strength $\lambda$ changes with the number of target days accumulated (row M9 in Chapter~\ref{chap:methods}). The three research questions are answered in order: should a new station transfer (RQ1), how much source knowledge should it keep (RQ2), and for which stations does this pay off (RQ3).
 
 \begin{description}
-  \item[RQ1.] With $k$ days of target history, which approach forecasts the next 24 hours best: seasonal naive, a target-only model, transfer from same-city stations, or zero-shot Chronos-2?
+  \item[RQ1.] With $k$ days of target history, which approach forecasts the next 24 hours best: seasonal naive, a target-only model, transfer from established stations in the same dataset, or zero-shot Chronos-2?
   \item[RQ2.] How strongly should a transferred model stay near its source model, that is, how large should $\lambda$ be? Should $\lambda$ change as the station accumulates data? Does a $\lambda^*(k)$ learned on one dataset work on the other?
   \item[RQ3.] Which stations gain from transfer and from retention, and which lose? Can this be predicted from the first $k$ days?
 \end{description}

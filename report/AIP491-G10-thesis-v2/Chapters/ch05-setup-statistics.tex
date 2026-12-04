@@ -39,9 +39,11 @@ A negative $\ell_s$ means that $A$ has lower error than $B$ at station $s$. Note
 
 \paragraph{Primary: sign test.} The effect is the sample median of the $\ell_s$, with the distribution-free order-statistic 95\% interval \TagRef{}~\cite{hollander2014}:
 \begin{equation}
-\hat\Delta_{A,B}=\operatorname{median}_s\ \ell_s,\qquad
-\mathrm{CI}_{95}(\Delta_{A,B})=\big[\,\ell_{(d)},\ \ell_{(S+1-d)}\,\big],\qquad
-d=\max\big\{j\ge 1:\ \Pr(B\le j-1)\le\tfrac{\alpha}{2}\big\},
+\begin{aligned}
+\hat\Delta_{A,B} &= \operatorname{median}_s\ \ell_s, \\
+\mathrm{CI}_{95}(\Delta_{A,B}) &= \big[\,\ell_{(d)},\ \ell_{(S+1-d)}\,\big], \\
+d &= \max\big\{j\ge 1:\ \Pr(B\le j-1)\le\tfrac{\alpha}{2}\big\},
+\end{aligned}
 \label{eq:sign-ci}
 \end{equation}
 where $\ell_{(1)}\le\dots\le\ell_{(S)}$ are the ordered log ratios, $B\sim\mathrm{Bin}(S,\tfrac12)$ and $\alpha=0.05$. The test of $H_0$: median $\ell_s=0$ is the two-sided sign test,
@@ -117,8 +119,10 @@ Gate results are reported in Chapter~\ref{chap:results}. A failed gate is report
 
 RQ3 asks which stations gain. For each station, two gains are defined, with $\ell<0$ meaning a gain:
 \begin{equation}
-\ell^{\mathrm{TL}}_s=\log\frac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}\ \ \text{(transfer vs target-only)},\qquad
-\ell^{\mathrm{RT}}_s=\log\frac{\mathrm{MAE}_{\mathrm{M8},s}}{\mathrm{MAE}_{\mathrm{M7},s}}\ \ \text{(retention vs free fine-tuning)}.
+\begin{aligned}
+\ell^{\mathrm{TL}}_s &= \log\frac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}\quad \text{(transfer vs target-only)}, \\
+\ell^{\mathrm{RT}}_s &= \log\frac{\mathrm{MAE}_{\mathrm{M8},s}}{\mathrm{MAE}_{\mathrm{M7},s}}\quad \text{(retention vs free fine-tuning)}.
+\end{aligned}
 \label{eq:gains}
 \end{equation}
 Four station features are computed only from the station's $k$ prefix days, so that they would be available at deployment \TagOurs:
@@ -147,7 +151,7 @@ Runs use free-tier GPUs on Kaggle and Google Colab, with some runs on an Apple l
 \centering
 \caption{Measured compute per part of the experiment.}
 \label{tab:s-compute}
-\begin{tabular}{lll}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.32\linewidth} >{\raggedright\arraybackslash}p{0.26\linewidth} >{\raggedright\arraybackslash}X}
 \toprule
 Part & Device(s) & GPU-hours \\
 \midrule
@@ -158,7 +162,7 @@ Final run, neural rows & \todo{run-ID} & \todo{run-ID} \\
 Chronos-2 zero-shot & \todo{run-ID} & \todo{run-ID} \\
 RQ3 analysis & CPU & \todo{run-ID} \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 If the measured cost exceeds the available budget, the experiment is reduced in this order, and every reduction is declared: five seeds to three; the $k$ grid to $\{1,2,7,28,56\}$; a final subset sized by the MDE of Eq.~\eqref{eq:mde} \todo{state whether any reduction was applied}.

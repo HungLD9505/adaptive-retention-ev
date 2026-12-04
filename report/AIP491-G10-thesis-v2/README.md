@@ -4,10 +4,9 @@ LaTeX source for the reworked thesis "Adaptive Transfer Learning for Cold-Start 
 Charging Demand Forecasting", written to the locked framework in issue #139 (data phase #141).
 The old thesis in `../AIP491-G10-thesis/` is untouched; no result or number from it is reused.
 
-Build: `latexmk -pdf main.tex` (pdflatex + bibtex, IEEEtran style). Not compiled yet: there is no
-LaTeX compiler on the machine where this draft was written, so structure was checked by script only
-(inputs exist, environments and braces balanced, every `\ref`/`\eqref` has a label, every `\cite`
-has a bib entry).
+Build: `latexmk -pdf main.tex` (pdflatex + bibtex, IEEEtran style). The initial draft also
+compiled with Tectonic 0.17.0. Its log reported overflow and annotation placement warnings. Review
+the affected tables and pages when the final tables and figures are inserted.
 
 Placeholders are red `[TODO: ...]` boxes from the `\todo{}` macro in `main.tex`. Bibliography
 entries not fully verified in `../research_notes/` carry a `% TODO verify` comment in
