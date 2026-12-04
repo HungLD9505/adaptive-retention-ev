@@ -49,6 +49,7 @@ class SplitRunEquivalence(unittest.TestCase):
     def test_k_groups_plus_m9_equal_full_run(self) -> None:
         import pandas as pd
 
+        from ev_coldstart.replay import WINDOW_SAMPLING
         from tools import coldstart_analyze, coldstart_e2e
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,6 +61,7 @@ class SplitRunEquivalence(unittest.TestCase):
             config = root / "cfg.json"
             config.write_text(json.dumps(dev_config(csv, forced)))
             base = ["--config", str(config), "--data-root", "/", "--device", "cpu"]
+            base += ["--window-sampling", WINDOW_SAMPLING]
 
             def run(out: str, *extra: str) -> Path:
                 self.assertEqual(coldstart_e2e.main([*base, "--out", str(root / out), *extra]), 0)
@@ -85,6 +87,7 @@ class SplitRunEquivalence(unittest.TestCase):
 
             m9_run = run("m9", "--m9-from", str(part_a), str(part_b))
             m9_manifest = json.loads((m9_run / "manifest.json").read_text())
+            self.assertEqual(m9_manifest["window_sampling"], WINDOW_SAMPLING)
             self.assertEqual(m9_manifest["m9_from"]["run_ids"], [part_a.name, part_b.name])
             self.assertEqual(m9_manifest["datasets"]["urbanev"]["lambda"], [])
             self.assertEqual(set(pd.read_csv(m9_run / "station_mae.csv").method), {"M9"})
@@ -199,6 +202,7 @@ class KGroupNotebooks(unittest.TestCase):
             out = Path(tmp)
             argv = ["--config", "configs/coldstart/e2e-dev-v3.json", "--datasets", "charged"]
             argv += ["--seeds", "0", "1", "--k-groups", "1,2", "4", "7", "14", "28", "56"]
+            argv += ["--extra-args", "--window-sampling station-seed-k-v1"]
             argv += ["--branch", "feat/x", "--out-dir", str(out)]
             self.assertEqual(M.main(argv), 0)
             names = {p.name for p in out.iterdir()}
@@ -208,12 +212,15 @@ class KGroupNotebooks(unittest.TestCase):
             self.assertIn(f"{stem}_m9.ipynb", names)
             nb = json.loads((out / f"{stem}_k1-2.ipynb").read_text())
             code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
-            self.assertIn("--seeds 0 --datasets charged --k-list 1 2 2>&1", code[4])
+            self.assertIn("--seeds 0 --datasets charged --k-list 1 2", code[4])
+            self.assertIn("--window-sampling station-seed-k-v1 2>&1", code[4])
             nb = json.loads((out / f"{stem}_m9.ipynb").read_text())
             code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
             self.assertIn("files.upload()", code[4])
             self.assertIn("git checkout -q {commit}", code[5])
-            self.assertIn("--m9-from {SOURCES[0]} 2>&1", code[6])
+            self.assertIn(
+                "--m9-from {SOURCES[0]} --window-sampling station-seed-k-v1 2>&1", code[6]
+            )
             self.assertNotIn("--seeds", code[6])
 
     def test_kaggle_and_final_k_groups(self) -> None:
@@ -223,11 +230,13 @@ class KGroupNotebooks(unittest.TestCase):
             out = Path(tmp)
             argv = ["--config", "configs/coldstart/e2e-dev-v3.json", "--datasets", "charged"]
             argv += ["--seeds", "0", "1", "--k-groups", "1,2,4", "7,14", "28,56"]
+            argv += ["--extra-args", "--window-sampling station-seed-k-v1"]
             argv += ["--platform", "kaggle", "--branch", "feat/x", "--out-dir", str(out)]
             self.assertEqual(M.main(argv), 0)
             nb = json.loads((out / "kaggle_e2e-dev-v3_charged_s0-1_m9.ipynb").read_text())
             command = "".join(nb["cells"][-1]["source"])
             self.assertIn("--m9-from $(cat /kaggle/working/partial/sources_$1.txt)", command)
+            self.assertIn("--window-sampling station-seed-k-v1", command)
             self.assertIn("runs_charged_e2e-dev-v3_s01_m9.zip", command)
             self.assertEqual(len(list(out.iterdir())), 4)
         jobs = M.jobs_for("c.json", ["charged"], [0], "final", k_groups=[(1, 2), (7,)])

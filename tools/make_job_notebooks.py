@@ -154,7 +154,7 @@ def notebook(job: Job, branch: str) -> dict:
     runs = "{RUNS}" if final else "/content/runs"
     select = f"--seeds {seeds} --datasets {job.dataset}{_role_args(job, '{OUT}/chronos-cache')}"
     if job.m9:
-        select = f"--m9-from {{SOURCES[{job.seeds[0]}]}}"
+        select = f"--m9-from {{SOURCES[{job.seeds[0]}]}}{_role_args(job, '{OUT}/chronos-cache')}"
     command = (
         f"!python -m tools.coldstart_e2e --config {job.config} --out {runs} "
         f"--data-root /content/TFL-EV --device cuda {select} 2>&1 | tee /content/e2e.log"
@@ -247,9 +247,10 @@ def kaggle_notebook(job: Job, branch: str) -> dict:
     pairs = " ".join(f'"{s} cuda:{i}"' for i, s in enumerate(job.seeds))
     tag = "".join(str(s) for s in job.seeds)
     archive = f"runs_{job.dataset}_{Path(job.config).stem}_s{tag}.zip"
-    role = f" --seeds $1 --datasets {job.dataset}{_role_args(job, f'{work}/chronos-cache')}"
+    role_args = _role_args(job, f"{work}/chronos-cache")
+    role = f" --seeds $1 --datasets {job.dataset}{role_args}"
     if job.m9:
-        role = f" --m9-from $(cat {work}/partial/sources_$1.txt)"
+        role = f" --m9-from $(cat {work}/partial/sources_$1.txt){role_args}"
     ks = "_k" + "-".join(str(k) for k in job.ks) if job.ks else ""
     archive = archive[: -len(".zip")] + ks + ("_m9" if job.m9 else "") + ".zip"
     command = f"""
@@ -328,7 +329,7 @@ def jobs_for(
                 jobs.append(Job(config, d, g, role, extra_args, platform, ks))
             if k_groups and role == "dev":  # Colab runs one seed per notebook
                 m9_groups = [(s,) for s in g] if platform == "colab" else [g]
-                jobs += [Job(config, d, m, role, "", platform, m9=True) for m in m9_groups]
+                jobs += [Job(config, d, m, role, extra_args, platform, m9=True) for m in m9_groups]
     return jobs
 
 

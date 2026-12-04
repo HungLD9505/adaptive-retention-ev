@@ -177,6 +177,87 @@ def dev_manifest(path: Path, run_id: str, records: dict[str, list[tuple]]) -> Pa
 
 
 class ProposeGridTests(unittest.TestCase):
+    def test_dev_scores_require_the_complete_method_matrix(self) -> None:
+        import pandas as pd
+
+        from tools import coldstart_lock as L
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest_path = root / "manifest.json"
+            scores_path = root / "station_mae.csv"
+            forced = root / "forced.json"
+            forced.write_text('{"stations": []}')
+            cohort = root / "cohort.json"
+            inputs = {"hourly.csv": "input-hash"}
+            station = "urbanev|SZH|dev-1"
+            cohort.write_text(
+                json.dumps(
+                    {
+                        "salt": "a",
+                        "forced_source_sha256": L.sha256_file(forced),
+                        "datasets": {
+                            "urbanev": {"input_sha256": inputs, "stations": {station: "dev"}}
+                        },
+                    }
+                )
+            )
+            cfg = {
+                **final_config(root / "hourly.csv", forced),
+                "cohort_file": str(cohort),
+                "k_grid": [1, 2],
+            }
+            dev_config = {
+                "datasets": {"urbanev": {}},
+                "k_grid": [1, 2],
+                "seeds": [1],
+                "chronos": {"model": "test"},
+                "lambda_search": {"mode": "bracket"},
+            }
+            record = {"k": 2, "seed": 1, "lambda_star": 0.1, "grid": [0.1], "probed_decades": [1]}
+            manifest = {
+                "config": dev_config,
+                "cli_overrides": {"k_list": [2]},
+                "partial_k": True,
+                "datasets": {"urbanev": {"input_sha256": inputs, "lambda": [record]}},
+            }
+            methods = ["M1", "M2", "M3", "M5", "M7", "M8", "M11", "L2SP_0.1", "L2SP_10"]
+            scores = pd.DataFrame(
+                {
+                    "dataset": "urbanev",
+                    "station": station,
+                    "seed": 1,
+                    "k": 2,
+                    "method": methods,
+                    "mae": 1.0,
+                }
+            )
+
+            def write_scores(rows: pd.DataFrame) -> None:
+                rows.to_csv(scores_path, index=False)
+                manifest["station_mae_sha256"] = L.sha256_file(scores_path)
+
+            write_scores(scores)
+            L.verify_dev_scores(cfg, manifest_path, manifest)
+            for bad in (scores.iloc[:-1], scores.assign(seed=99), scores.assign(k=99)):
+                write_scores(bad)
+                with self.assertRaisesRegex(L.LockError, "missing or unexpected dev score groups"):
+                    L.verify_dev_scores(cfg, manifest_path, manifest)
+            write_scores(scores.assign(mae=-1))
+            with self.assertRaisesRegex(L.LockError, "invalid or duplicate dev scores"):
+                L.verify_dev_scores(cfg, manifest_path, manifest)
+
+            manifest.update(
+                cli_overrides={}, partial_k=False, m9_from={"run_ids": ["group-1", "group-2"]}
+            )
+            manifest["datasets"]["urbanev"]["lambda"] = []
+            m9 = scores.head(2).assign(method="M9", k=[1, 2])
+            write_scores(m9)
+            L.verify_dev_scores(cfg, manifest_path, manifest)
+            write_scores(m9.iloc[:1])
+            with self.assertRaisesRegex(L.LockError, "missing or unexpected dev score groups"):
+                L.verify_dev_scores(cfg, manifest_path, manifest)
+
     @unittest.skipUnless(HAS_TORCH, "torch not installed")
     def test_dev_lambda_requires_matched_sampler_and_complete_seed_coverage(self) -> None:
         from ev_coldstart.replay import WINDOW_SAMPLING

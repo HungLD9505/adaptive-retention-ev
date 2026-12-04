@@ -248,7 +248,11 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
     config_sha = None
     for path in paths:
         m = json.loads(path.read_bytes())
-        if m.get("role") != "dev" or m.get("window_sampling") != WINDOW_SAMPLING:
+        if (
+            m.get("role") != "dev"
+            or m.get("lock") is not None
+            or m.get("window_sampling") != WINDOW_SAMPLING
+        ):
             raise LockError(f"{path}: expected a matched-window dev manifest")
         if m.get("code_version", {}).get("dirty") is not False or not m.get("config_sha256"):
             raise LockError(f"{path}: expected committed dev code and a config hash")
@@ -258,8 +262,6 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
         if cfg.get("cohort_file"):
             verify_dev_scores(cfg, path, m)
         for dataset, info in m["datasets"].items():
-            if not info["lambda"] and m.get("m9_from"):
-                continue
             if (
                 not info.get("input_sha256")
                 or inputs.setdefault(dataset, info["input_sha256"]) != info["input_sha256"]
@@ -277,19 +279,75 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
         raise LockError(f"Missing dev λ cells: {sorted(expected - seen)}")
 
 
+def _dev_score_groups(path: Path, manifest: dict, dataset: str) -> set[tuple[int, int, str]]:
+    """Reconstruct the score matrix from the effective run config and λ records."""
+    cfg = manifest["config"]
+    info = manifest["datasets"][dataset]
+    seeds = cfg["seeds"]
+    ks = manifest["cli_overrides"].get("k_list", cfg["k_grid"])
+    cells = {(seed, k) for seed in seeds for k in ks}
+    covered_ks, configured_ks = set(ks), set(cfg["k_grid"])
+    if not cells or len(cells) != len(seeds) * len(ks) or not covered_ks <= configured_ks:
+        raise LockError(f"{path}: invalid dev seed/k coverage for {dataset}")
+    if manifest.get("m9_from"):
+        if (
+            info["lambda"]
+            or len(seeds) != 1
+            or manifest.get("partial_k")
+            or "k_list" in manifest["cli_overrides"]
+        ):
+            raise LockError(f"{path}: invalid M9-only dev manifest for {dataset}")
+        return {(seed, k, "M9") for seed, k in cells}
+
+    records = {(row["seed"], row["k"]): row for row in info["lambda"]}
+    if set(records) != cells or len(records) != len(info["lambda"]):
+        raise LockError(
+            f"{path}: dev λ records differ from the declared seed/k cells for {dataset}"
+        )
+    expected = set()
+    for (seed, k), row in records.items():
+        methods = {"M1", "M2", "M5", "M7", "M8"}
+        if k >= 2:
+            methods.add("M3")
+        if covered_ks == configured_ks:
+            methods.add("M9")
+        if cfg.get("chronos") and seed == seeds[0]:
+            methods.add("M11")
+        if manifest.get("lambda_from"):
+            methods.add("M8prime")
+        grid = row["grid"] if cfg.get("lambda_search") else cfg["lambda_grid"]
+        if row["lambda_star"] not in grid or not all(math.isfinite(x) and x > 0 for x in grid):
+            raise LockError(f"{path}: invalid dev λ grid for {dataset} seed {seed} k={k}")
+        methods.update(f"L2SP_{lam:g}" for lam in grid)
+        methods.update(f"L2SP_{10.0**decade:g}" for decade in row.get("probed_decades", []))
+        expected.update((seed, k, method) for method in methods)
+    return expected
+
+
 def verify_dev_scores(cfg: dict, manifest_path: Path, manifest: dict) -> None:
-    """Verify score integrity and the exact dev station roster before selecting λ."""
+    """Verify score integrity, method coverage and the exact dev station roster."""
     import numpy as np
     import pandas as pd
 
     path = manifest_path.with_name("station_mae.csv")
     if not path.is_file() or manifest.get("station_mae_sha256") != sha256_file(path):
         raise LockError(f"{path}: dev station scores do not match the manifest")
+    run_config = manifest["config"]
+    if (
+        set(run_config["datasets"]) != set(manifest["datasets"])
+        or not set(run_config["datasets"]) <= set(cfg["datasets"])
+        or set(run_config["k_grid"]) != set(cfg["k_grid"])
+        or not set(run_config["seeds"]) <= {0, 1, 2}
+    ):
+        raise LockError(
+            f"{path}: dev score coverage differs from the expected datasets, seeds or k"
+        )
     scores = pd.read_csv(path)
     keys = ["dataset", "seed", "k", "method", "station"]
     if (
         scores.duplicated(keys).any()
         or not np.isfinite(scores["mae"]).all()
+        or (scores["mae"] < 0).any()
         or set(scores["dataset"]) != set(manifest["datasets"])
     ):
         raise LockError(f"{path}: invalid or duplicate dev scores")
@@ -297,7 +355,10 @@ def verify_dev_scores(cfg: dict, manifest_path: Path, manifest: dict) -> None:
         cohort = read_cohort(cfg, dataset, info["input_sha256"])
         expected = {station for station, role in cohort.items() if role == "dev"}
         table = scores[scores["dataset"] == dataset]
-        for _, group in table.groupby(["seed", "k", "method"], dropna=False):
+        groups = table.groupby(["seed", "k", "method"], dropna=False)
+        if set(groups.groups) != _dev_score_groups(path, manifest, dataset):
+            raise LockError(f"{path}: missing or unexpected dev score groups for {dataset}")
+        for _, group in groups:
             if set(group["station"]) != expected:
                 raise LockError(f"{path}: scores do not cover the full {dataset} dev cohort")
 
