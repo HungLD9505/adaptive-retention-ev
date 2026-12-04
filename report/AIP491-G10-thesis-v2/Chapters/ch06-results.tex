@@ -1,0 +1,235 @@
+\chapter{Results}\label{chap:results}
+
+% Every final number in this chapter must come from the final run manifests and
+% trace to a run ID listed in Appendix B. Dev numbers appear only in Section
+% sec:r-gates and in the two lambda figures, marked as descriptive dev results.
+% Do not insert any number from the earlier version of the thesis.
+
+All numbers in this chapter come from the single final run on final stations \todo{final run IDs}. Dev results appear only in Section~\ref{sec:r-gates} and in Figures~\ref{fig:r-lambda-curves} and~\ref{fig:r-lambda-star}, where they document the gates and the choices made before the final run.
+
+\section{Cohort and run checks}\label{sec:r-cohort}
+
+\todo{Summarise final cohort sizes from Tables~\ref{tab:d-exclusions} and~\ref{tab:d-roles}, the number of scored cells per dataset and $k$, the seeds completed, and the devices used per run.}
+
+\section{Gates and frozen choices}\label{sec:r-gates}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Gate results on dev stations, per dataset and $k$. Gate~1: unadjusted sign-test $p$ of M5 vs M7 over the dev stations, seeds pooled. Gate~2: whether the bracketing reached each endpoint in every development seed; failing seeds in brackets. Dev MDE: minimum detectable effect of M5 vs M7 (Eq.~\eqref{eq:mde}). UrbanEV: 285 dev stations, seeds 0--2, runs \texttt{coldstart-20261203T141614Z-557e9e6-s0}, \texttt{-142013Z-557e9e6-s1}, \texttt{-141730Z-557e9e6-s2}, analysis \texttt{analysis-dev-v3-urbanev}.}
+\label{tab:r-gates}
+\begin{tabular}{llcccc}
+\toprule
+Dataset & $k$ & Gate 1 ($p$, M5 vs M7) & Gate 2 low end & Gate 2 high end & Dev MDE (\%) \\
+\midrule
+UrbanEV & 1 & $<$0.001 (pass) & pass & pass & 3.4 \\
+ & 2 & 0.006 (pass) & pass & pass & 3.4 \\
+ & 4 & 0.192 (fail) & pass & fail (seed 0) & 4.1 \\
+ & 7 & 0.044 (pass) & pass & fail (seed 0) & 3.9 \\
+ & 14 & $<$0.001 (pass) & pass & fail (seeds 0, 1) & 3.9 \\
+ & 28 & $<$0.001 (pass) & pass & fail (seeds 0, 1) & 3.5 \\
+ & 56 & $<$0.001 (pass) & pass & fail (seeds 0, 1, 2) & 3.5 \\
+\midrule
+CHARGED & 1--56 & \todo{dev-v3 CHARGED pending} & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gate results in Table~\ref{tab:r-gates} and the choices below are dev results. They are descriptive: they document how the frozen configuration was reached and are not evidence for any RQ.
+
+\paragraph{Gates on UrbanEV.} Gate~1 passes at every $k$ except $k=4$, where the sign test cannot separate the frozen source model M5 from free fine-tuning M7 ($p=0.192$; median effect $+0.9\%$, 95\% CI $[-0.4, 1.9]\%$). At $k=7$ it passes only without adjustment ($p=0.044$). The low end of Gate~2 is reached in every seed and at every $k$. The high end fails at $k\ge 4$ in at least one seed: even at $\lambda=10^6$, the outermost decade allowed by the extension limit, the sign-test interval of L2-SP against M5 excludes 0. The difference is very small. Within each seed, the dev geometric-mean relative MAE of L2-SP at $\lambda=10^6$ equals that of M5 to three decimals at every $k$ where $10^6$ was probed, and for 90\% of the stations the two MAEs differ by less than 0.01\% (largest difference about 0.1\%). The failure comes from the sign of these tiny differences: in the failing cases L2-SP is marginally below M5 at clearly more than half of the 285 stations (for example 90 above and 188 below for seed 0 at $k=56$), so the order-statistic interval of the median, although within a few ten-thousandths of a percent of 0, excludes 0. With this many stations, ``indistinguishable'' by this interval is a strict criterion. This is recorded as a gate failure, as declared; the method was not changed. Where Gate~2 fails, the outermost probed decade ($10^6$) is used as $j_{\mathrm{hi}}$ (Section~\ref{sec:m-lambda}). In three (seed, $k$) cases (seed 1 at $k=4$ and $k=7$, seed 2 at $k=4$) the brackets crossed: $10^{-4}$ was already indistinguishable from M5, consistent with the weak M5 vs M7 separation at these $k$. \todo{Gate results on CHARGED dev (dev-v3 run in progress).}
+
+\paragraph{Backbone and training settings.} Table~\ref{tab:r-tuning} lists the TPE runs. With tolerance 0 the backbone with the lowest best objective was chosen: DLinear on UrbanEV, ahead of the GRU by 0.0072, and the GRU on CHARGED, ahead of DLinear by 0.0229. These margins come from 15 trials on 50 tuning stations and are not tested. Row M3 was then tuned on the chosen backbone. The chosen settings are frozen in \texttt{configs/coldstart/tuned-settings-v1.json} (commit 557e9e6), which also records the configuration and manifest hashes of every tuning run.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{TPE tuning on the dev tuning subset (50 dev stations per dataset, 15 trials per study, $k\in\{2,7,28\}$). Objective: mean over $k$ and tuning stations of $\log(\mathrm{MAE}/\mathrm{MAE}_{\mathrm{M1}})$; lower is better. Bold: chosen backbone. All tuning runs used CUDA GPUs on Colab.}
+\label{tab:r-tuning}
+\begin{tabularx}{\linewidth}{llcl>{\raggedright\arraybackslash}X}
+\toprule
+Dataset & Row, backbone & Objective & Commit & Run ID \\
+\midrule
+UrbanEV & M7, DLinear & \textbf{$-$0.3925} & 86bb4ca & \texttt{tune-urbanev-M7-dlinear-20261203T135044Z-86bb4ca-s0} \\
+ & M7, GRU & $-$0.3854 & 86bb4ca & \texttt{tune-urbanev-M7-gru-20261203T125530Z-86bb4ca-s0} \\
+ & M7, LSTM & $-$0.3746 & 86bb4ca & \texttt{tune-urbanev-M7-lstm-20261203T132208Z-86bb4ca-s0} \\
+ & M3, DLinear & $-$0.3045 & 5fe005e & \texttt{tune-urbanev-M3-dlinear-20261203T140748Z-5fe005e-s0} \\
+\midrule
+CHARGED & M7, GRU & \textbf{$-$0.2714} & 86bb4ca & \texttt{tune-charged-M7-gru-20261203T125824Z-86bb4ca-s0} \\
+ & M7, DLinear & $-$0.2485 & 86bb4ca & \texttt{tune-charged-M7-dlinear-20261203T135710Z-86bb4ca-s0} \\
+ & M7, LSTM & $-$0.2397 & 86bb4ca & \texttt{tune-charged-M7-lstm-20261203T132549Z-86bb4ca-s0} \\
+ & M3, GRU & $-$0.0515 & 23c9700 & \texttt{tune-charged-M3-gru-20261203T130840Z-23c9700-s0} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Frozen training settings per dataset and row. M7's settings are used by every source-initialised row (M5, M7, M8, \Mp, M9, M10). Fixed for all rows: head width 64, 128 windows per station per step; source pretraining with learning rate $10^{-3}$.}
+\label{tab:r-settings}
+\begin{tabular}{llcccc}
+\toprule
+Dataset & Row (backbone) & Learning rate & Hidden size & Initial steps & Daily steps \\
+\midrule
+UrbanEV & M7 (DLinear) & $1.281\times10^{-4}$ & 64 & 100 & 10 \\
+ & M3 (DLinear) & $6.786\times10^{-4}$ & 64 & 100 & 20 \\
+CHARGED & M7 (GRU) & $1.040\times10^{-4}$ & 64 & 200 & 10 \\
+ & M3 (GRU) & $6.496\times10^{-4}$ & 64 & 100 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Selected $\lambda^*(k)$.} Table~\ref{tab:r-lambda-star} gives the per-seed $\lambda^*(k)$ of the UrbanEV development run and their geometric median, which is the value that the final configuration takes for UrbanEV. The per-seed values spread over up to six and a half decades at the same $k$ (at $k=7$, from $0.32$ to $10^6$), and the geometric median does not decrease monotonically with $k$. This matches the dev $\lambda$ curves (Figure~\ref{fig:r-lambda-curves}): the error rises slowly from the M7 level to the M5 level over several decades, so the one-standard-error rule can stop at very different points from seed to seed. \todo{CHARGED $\lambda^*(k)$; confirm the values against the locked final configuration.}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Dev $\lambda^*(k)$ on UrbanEV per seed (one-standard-error rule) and the geometric median over seeds, computed by \texttt{tools/coldstart\_lock.py} from the three dev run manifests. $10^6$ is the outermost probed decade.}
+\label{tab:r-lambda-star}
+\begin{tabular}{lccccccc}
+\toprule
+ & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
+\midrule
+Seed 0 & 177.8 & 316.2 & $10^6$ & 3162 & 31.62 & 1 & 1 \\
+Seed 1 & $10^6$ & $10^6$ & 1 & 0.3162 & 316.2 & 17.78 & 31.62 \\
+Seed 2 & 316.2 & 316.2 & 3.162 & $10^6$ & 17.78 & 177.8 & 177.8 \\
+\midrule
+Geometric median & 316.2 & 316.2 & 3.162 & 3162 & 31.62 & 17.78 & 31.62 \\
+\midrule
+CHARGED & \todo{pending} & & & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Symmetry check.} On the development runs of the earlier dev configuration, the symmetry test of Section~\ref{sec:s-tests} rejected symmetry in 91 of 124 contrasts (analysis \texttt{analysis-e2e-dev-v2-stats-check}), so the sign test is the primary test. On the UrbanEV dev-v3 run it rejected symmetry in 56 of 62 contrasts; this does not change the choice.
+
+\section{Main table}\label{sec:r-main}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Geometric-mean relative MAE $\mathrm{Rel}_m$ (Eq.~\ref{eq:gmean}) on final stations, per dataset, row and $k$. Values below 1 beat lag-24\,h seasonal naive.}
+\label{tab:r-main}
+\begin{tabular}{ll*{7}{c}}
+\toprule
+Dataset & Row & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
+\midrule
+UrbanEV & M1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 \\
+ & M2 & \todo{} & & & & & & \\
+ & M3 & n/a & \todo{} & & & & & \\
+ & M5 & \todo{} & & & & & & \\
+ & M7 & \todo{} & & & & & & \\
+ & M8 & \todo{} & & & & & & \\
+ & \Mp & \todo{} & & & & & & \\
+ & M9 & \todo{} & & & & & & \\
+ & M10 & \todo{} & & & & & & \\
+ & M11 & \todo{} & & & & & & \\
+\midrule
+CHARGED & M1--M11 & \todo{same rows as above} & & & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{RQ1: should a new station transfer?}\label{sec:r-rq1}
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox{0.8\linewidth}{\centering\vspace{2cm}\todo{Figure: $\mathrm{Rel}$ against $k$ (log axis) for M1, M2, M3, M5, M7 and M11, one panel per dataset.}\vspace{2cm}}}
+\caption{Error against target history for the RQ1 rows.}
+\label{fig:r-rq1-curves}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{RQ1 contrasts on final stations: median effect in \%, sign-test 95\% CI, unadjusted and Holm-adjusted sign-test $p$, MDE (Section~\ref{sec:s-tests}). The secondary Hodges--Lehmann and Wilcoxon columns are kept in the run outputs.}
+\label{tab:r-rq1}
+\begin{tabular}{lllccccc}
+\toprule
+Dataset & $k$ & Contrast & Effect (\%) & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & MDE (\%) \\
+\midrule
+UrbanEV & \todo{} & M7 vs M3 & & & & & \\
+ & & M7 vs M1 & & & & & \\
+ & & M7 vs M2 & & & & & \\
+ & & M11 vs M1 & & & & & \\
+ & & M7 vs M11 & & & & & \\
+ & & M5 vs M7 & & & & & \\
+\midrule
+CHARGED & \todo{} & \todo{same contrasts} & & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\todo{Text: from which $k$ (if any) transfer beats target-only and seasonal naive; how transfer compares with zero-shot Chronos-2; whether the frozen source model is already competitive. Report null results with their MDE.}
+
+\todo{Descriptive: error by evaluation day $\tau$ for $k=1$, and per-city CHARGED values (descriptive only).}
+
+\section{RQ2: how much source knowledge to retain?}\label{sec:r-rq2}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/dev-v3-urbanev-lambda-curves.pdf}
+\caption{Dev geometric-mean relative MAE of L2-SP against $\lambda$, per $k$, UrbanEV dev stations (seeds 0--2 pooled), with the M5 (dashed) and M7 (dotted) levels. A decade probed only by some seeds is averaged over those seeds only, while the M5 and M7 levels pool all three seeds; this is why at $k=4$ and $k=7$ the L2-SP curve can end above the M5 level, although within each seed L2-SP at $\lambda=10^6$ and M5 agree to three decimals. The vertical line marks the dev $\lambda^*(k)$ (geometric median over seeds, Table~\ref{tab:r-lambda-star}); the right axis shows the retention distance $r$ of Eq.~\eqref{eq:distance} (geometric mean over the seeds that probed each $\lambda$, log scale). \todo{CHARGED panels pending.}}
+\label{fig:r-lambda-curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{Images/dev-v3-urbanev-lambda-star.pdf}
+\caption{Dev $\lambda^*(k)$ on log--log axes, UrbanEV only: per-seed $\lambda^*$ from the bracketing (hollow markers, seeds 0--2, slightly offset in $k$ so equal values stay visible), their geometric median (filled), which the final configuration takes for M8, and the M9 schedule, the log--log interpolation through the geometric medians that the final run uses (in the dev runs M9 interpolated each seed's own $\lambda^*$). Same values as Table~\ref{tab:r-lambda-star}; runs and analysis as in Table~\ref{tab:r-gates}; drawn by \texttt{tools/coldstart\_figures.py}. This is a descriptive dev result, not a final one. \todo{CHARGED panel pending.}}
+\label{fig:r-lambda-star}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{RQ2 contrasts on final stations, with the columns of Table~\ref{tab:r-rq1}. The M8 vs M10 row describes the gap to the oracle reference; its $p$-value is not evidence (Section~\ref{sec:s-contrasts}).}
+\label{tab:r-rq2}
+\begin{tabular}{lllccccc}
+\toprule
+Dataset & $k$ & Contrast & Effect (\%) & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & MDE (\%) \\
+\midrule
+UrbanEV & \todo{} & M8 vs M7 & & & & & \\
+ & & M8 vs M5 & & & & & \\
+ & & M9 vs M8 & & & & & \\
+ & & \Mp{} vs M8 & & & & & \\
+ & & \Mp{} vs M7 & & & & & \\
+ & & M8 vs M10 (oracle gap) & & & & & \\
+\midrule
+CHARGED & \todo{} & \todo{same contrasts} & & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\todo{Text: shape of $\lambda^*(k)$; whether L2-SP improves on free fine-tuning and on the frozen model; whether the adaptive schedule M9 improves on fixed $\lambda^*(k)$; how much is lost against the oracle M10; whether $\lambda^*(k)$ transfers across datasets (\Mp).}
+
+\section{RQ3: which stations gain?}\label{sec:r-rq3}
+
+\begin{table}[H]
+\centering
+\small
+\caption{RQ3: Spearman correlation of prefix features with per-station gains, Holm-adjusted $p$, tertile comparison and cross-dataset sign check.}
+\label{tab:r-rq3}
+\begin{tabular}{lllcccc}
+\toprule
+Gain & Feature & $k$ & $r^{\mathrm S}$ (UrbanEV) & $r^{\mathrm S}$ (CHARGED) & $p_{\mathrm{Holm}}$ & Same sign \\
+\midrule
+$\ell^{\mathrm{TL}}$ & $\mu$, CV, $z$, $\rho$ & \todo{} & & & & \\
+$\ell^{\mathrm{RT}}$ & $\mu$, CV, $z$, $\rho$ & \todo{} & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox{0.8\linewidth}{\centering\vspace{2cm}\todo{Figure: per-station gain against the most informative feature, by tertile, both datasets.}\vspace{2cm}}}
+\caption{Per-station gain from transfer and from retention by station feature.}
+\label{fig:r-rq3}
+\end{figure}
+
+\todo{Text: which features, if any, pass the dev-significance plus cross-dataset sign check; the resulting ``which stations should transfer'' rule, or a statement that no rule passed.}
+
+\section{Sensitivity checks}\label{sec:r-sensitivity}
+
+\todo{3 vs 5 seeds; 4 vs 8 grid points per decade; any declared compute reductions; any change in conclusions.}

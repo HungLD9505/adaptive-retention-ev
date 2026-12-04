@@ -1,0 +1,64 @@
+\chapter{Introduction}\label{chap:introduction}
+
+\section{Problem}\label{sec:problem}
+
+When an electric vehicle (EV) charging station opens, its operator has few records of how much energy the station delivers in each hour. A day-ahead forecast of that demand is nevertheless useful for planning, for example for scheduling grid capacity or staff. This thesis studies one concrete version of the problem. At the end of each day, the forecaster must predict the energy in kWh delivered in each of the next 24 hours at one station. The station has only $k$ days of its own hourly history before a fixed cut date $T_0$, with $k$ between 1 and 56. Other stations in the same city have months of history before $T_0$.
+
+Three options are available to such a forecaster. It can use a simple rule, such as repeating yesterday's hourly profile. It can fit a model on the station's own few days only. Or it can start from a model trained on the other stations, called the \emph{source}, and adapt it to the new station, called the \emph{target}. This last option is transfer learning. A fourth option has become available recently: a pretrained time-series foundation model, such as Chronos-2, can forecast the station's next day from its short history without any training on EV data~\cite{ansari2025chronos2}.
+
+Transfer brings a further decision. Once the target model has been initialised from the source, fine-tuning on the target's data may move it far from the source, or it may be held close. L2-SP fine-tuning makes this choice explicit through a penalty $\lambda\lVert\theta-\theta_\src\rVert_2^2$ that pulls the target weights $\theta$ towards the source weights $\theta_\src$~\cite{li2018}. A strength $\lambda=0$ gives free fine-tuning, and a very large $\lambda$ keeps the source model unchanged. How large $\lambda$ should be, and whether it should depend on how many days of target data have accumulated, is not settled for this task.
+
+\section{Research gap}\label{sec:gap}
+
+The gap below was checked against the literature on 2--3 December 2026 by a targeted search, not by a systematic review. ``Not found'' means not found in that search.
+
+\paragraph{What is established.} Several studies report that transfer helps EV charging forecasting when target data are scarce. Banda et al.\ transferred from residential to commercial EV stations and found that transfer beat training from scratch from roughly 24--60 hours of target data onward; they also compared discrete freezing strategies~\cite{banda2021}. Narayana Gowda et al., Ali et al., Zafar et al.\ and the MIK-TST preprint report gains from transfer at data-poor targets, mostly modest and not in every setting~\cite{gowda2026,ali2024,zafar2025,zhou2025miktst}. STDeepSeek proposes a pretrained large-language-model forecaster with parameter-efficient adaptation and proximally regularised online updates, aimed at newly built stations; only its abstract has been read~\cite{gu2026stdeepseek}. TimesFM has been fine-tuned for EV charging load, without a cold-start setting in the abstract~\cite{bao2026timesfm}. A preprint reports that zero-shot Chronos-2 beats trained deep models on UrbanEV at 3--12\,h horizons~\cite{yanes2026}. Transfer can also hurt when source and target differ, which is known as negative transfer~\cite{rosenstein2005,wang2019negative}.
+
+\paragraph{What appears to be missing.} The EV studies found either propose one model with one retention setting, or compare a few freezing strategies, and they report averages over a few target stations. To our knowledge, none of them, in one station-level, day-ahead protocol with seasonal naive and zero-shot Chronos-2 as baselines, does any of the following:
+\begin{enumerate}
+  \item compare transfer against those baselines as target history grows from days to weeks;
+  \item map how strongly fine-tuning should stay near the source as a function of target history;
+  \item analyse which stations gain or lose from transfer, and whether this can be predicted at deployment.
+\end{enumerate}
+This is a statement about the studies found, not a proof that such work does not exist. STDeepSeek is the closest related work, because it also adapts a pretrained model to new stations with a retention-style proximal term. Its abstract does not mention a sweep of retention strength against days of history, nor seasonal naive or zero-shot Chronos baselines. Its full text has not been read, so this comparison is provisional \todo{update after reading STDeepSeek in full, if access is obtained}.
+
+\section{Research questions}\label{sec:rqs}
+
+The title keeps the word \emph{adaptive}. In this thesis it has one precise meaning: the retention strength $\lambda$ changes with the number of target days accumulated (row M9 in Chapter~\ref{chap:methods}). The three research questions are answered in order: should a new station transfer (RQ1), how much source knowledge should it keep (RQ2), and for which stations does this pay off (RQ3).
+
+\begin{description}
+  \item[RQ1.] With $k$ days of target history, which approach forecasts the next 24 hours best: seasonal naive, a target-only model, transfer from same-city stations, or zero-shot Chronos-2?
+  \item[RQ2.] How strongly should a transferred model stay near its source model, that is, how large should $\lambda$ be? Should $\lambda$ change as the station accumulates data? Does a $\lambda^*(k)$ learned on one dataset work on the other?
+  \item[RQ3.] Which stations gain from transfer and from retention, and which lose? Can this be predicted from the first $k$ days?
+\end{description}
+
+No method is required to win. ``Do not transfer'' and ``do not adapt $\lambda$'' are valid answers, and some answers may be negative.
+
+\section{Contribution}\label{sec:contribution}
+
+The contribution is empirical. No new architecture is proposed. The thesis contributes:
+\begin{enumerate}
+  \item one controlled protocol for day-ahead forecasting at new stations with 1 to 56 days of history, in which seasonal naive, target-only, transfer and zero-shot Chronos-2 forecasts are scored on the same cells with the same metric, so that the number of days from which transfer starts or stops paying off, if such a number exists, can be read off directly;
+  \item a map of how strongly a transferred model should stay near its source as a function of target data, together with a test of a data-adaptive $\lambda$ schedule (M9);
+  \item an analysis of which stations gain or lose from transfer, and a test of whether this can be predicted by a rule computable from the first days at a new station;
+  \item a cross-dataset check of these rules between UrbanEV and CHARGED without re-tuning, so that conclusions are not tied to one dataset.
+\end{enumerate}
+M9 is the only new procedure, and it is tested as a hypothesis. Positive and negative outcomes both answer the questions above.
+
+\section{Relation to earlier work by the team}\label{sec:relation}
+
+An earlier version of this project used a different design. Its research questions were answered on three different station cohorts, the initial adaptation was too short for retention settings to differ measurably, seasonal naive was absent from its tables, and several constants had no documented source or selection rule. For these reasons none of its results are reused in this thesis. The data pipeline, the hashed station split code, the forecast-before-label replay engine and the recurrent model code are kept after re-checking; the switching controller, forecast fusion, the latent-space retention penalty and all hand-set constants are removed. Appendix~\ref{app:constants} lists every remaining number that has no direct reference.
+
+\section{Scope}\label{sec:scope}
+
+\begin{itemize}
+  \item \textbf{Data.} Hourly charging energy from UrbanEV (Shenzhen) and CHARGED (six cities)~\cite{urbanev2025,charged2025}. Models never transfer between the two datasets; only learned rules are carried across.
+  \item \textbf{Cold start} means that the target's usable history before $T_0$ is restricted to $k$ days. The first of those days may fall long after the station opened, so the setting simulates a new station rather than observing one.
+  \item \textbf{Task.} Point forecasts of the next 24 hourly values, issued once per day. Probabilistic forecasts, intra-day updates and other horizons are out of scope.
+  \item \textbf{Methods.} Small networks (GRU, LSTM or DLinear with a shared head) and one foundation model used zero-shot. Fine-tuning a foundation model with retention is future work.
+  \item \textbf{Claims.} Conclusions are limited to hourly EV charging data from the two datasets. Statistical statements refer to the declared contrasts and to the stations of the final cohort.
+\end{itemize}
+
+\section{Structure of the thesis}
+
+Chapter~\ref{chap:background} reviews transfer learning with L2-SP, regularised fine-tuning, cold-start EV forecasting, time-series foundation models and evaluation methodology. Chapter~\ref{chap:data} describes the data, the station split and the replay protocol. Chapter~\ref{chap:methods} defines the ten method rows and how their settings are chosen. Chapter~\ref{chap:setup} defines the metric, the statistical analysis and the separation between development and final runs. Chapter~\ref{chap:results} reports the results per research question. Chapter~\ref{chap:discussion} discusses them and lists the limitations, and Chapter~\ref{chap:conclusion} concludes.
