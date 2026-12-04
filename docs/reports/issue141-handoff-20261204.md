@@ -18,10 +18,12 @@ Nothing below is a final result. All numbers so far are dev-only and descriptive
 | CHARGED dev-v3 seed 2 | Kaggle notebook `kaggle-u12` version 4 | Running since about 02:15; expected done about 11:15 |
 | CHARGED dev-v3 seed 1 | Kaggle draft `notebook16a6a4664b` | Not started (Kaggle allows 2 GPU sessions at once; Colab GPU quotas were exhausted) |
 
-The run folders (`TFL-EV-runs/`) are on the original author's laptop and are not in git. Ask
-for a copy (zip) of `TFL-EV-runs/coldstart-*-557e9e6-s*` and `TFL-EV-runs/analysis-dev-v3-urbanev`
-if you work from another machine. They are needed for the combined dev-v3 analysis and the
-lock step.
+The run folders (`TFL-EV-runs/`) are not in git. The UrbanEV dev-v3 runs, the combined UrbanEV
+analysis and all tune runs are attached to the prerelease
+[`runs-dev-v3-20261204`](https://github.com/HungLD9505/adaptive-retention-ev/releases/tag/runs-dev-v3-20261204)
+(`tfl-ev-runs-dev-v3-urbanev-20261204.zip`; unzip into `TFL-EV-runs/`). CHARGED dev-v3 zips are
+added to the same release when the Kaggle jobs finish. They are needed for the combined dev-v3
+analysis and the lock step.
 
 ## Remaining steps, in order
 
