@@ -72,3 +72,33 @@ lock step.
 - Raw archives are never modified; runs, datasets and checkpoints stay outside git; no secrets in
   git.
 - Repo text in English; PRs target `dev`; no autonomous merge; no force-push.
+
+## Transfers the current owner must make first
+
+- **Run folders.** `TFL-EV-runs/` exists only on the original author's laptop. Before step 3, send
+  the next owner a zip of the three UrbanEV dev-v3 run folders
+  (`coldstart-20261203T14*-557e9e6-s{0,1,2}`), `analysis-dev-v3-urbanev`, and the CHARGED dev-v3
+  runs once collected. Share it through a private drive, not git.
+- **Kaggle access.** The three Kaggle notebooks (`notebook3b363d7c82`, `kaggle-u12`, draft
+  `notebook16a6a4664b`) are in the original author's Kaggle account. Either the author downloads
+  the two output zips and submits seed 1, or shares the notebooks with the next owner as
+  collaborators. Kaggle GPU quota is per account (30 h/week, at most 2 GPU sessions at once).
+- **Colab k-group notebooks** in `notebooks/coldstart_jobs/v3-kgroups/` clone the public branch
+  and run from any Google account; data download instructions are in each notebook.
+
+## Outside the repo pipeline (still needed to finish the thesis)
+
+1. **Full read-through of thesis v2** after the final tables are in: check that every claim
+   matches a generated table or figure, that dev numbers stay labelled dev, and that negative
+   results are reported as such. Resolve every `\todo{}` and every `% TODO verify` in
+   `references.bib`.
+2. **Compile and format check** against the FPT capstone template (`latexmk -pdf main.tex`):
+   title page, front matter order, page count, figure and table numbering, bibliography style.
+3. **Final submission package**, in the same form as the earlier submission (Overleaf zip plus
+   PDF), as a new dated folder; do not overwrite the earlier submission.
+4. **Defense slides and Q&A notes.** The existing defense notes (`AIP491-G10-On-Bao-Ve.md`) are
+   written for the old thesis (GRU, latent retention, 12 UrbanEV stations, 29.80–33.35%). None of
+   those numbers apply to v2. Rewrite them from the v2 results: the three RQs, the M1–M11 rows,
+   the sign-test protocol, the dev-to-final locking, and the honest findings (for example, if
+   Chronos-2 zero-shot beats all transfer rows, say so and explain what that means for the gap).
+5. **Team review.** Each member reads the final PDF and the slides before submission.
