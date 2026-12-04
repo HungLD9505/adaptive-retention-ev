@@ -54,6 +54,7 @@ from tools.coldstart_inputs import (  # noqa: F401 (re-exported for callers)
     dataset_settings,
     lambda_from_manifests,
     m9_sources,
+    read_cohort,
     same_code,
     sha256_file,
 )
@@ -105,12 +106,16 @@ def source_inputs(
 
 
 def cohort(
-    panel: D.Panel, salt: str, forced: set[str], dev_subset: int, role: str = "dev"
+    panel: D.Panel,
+    salt: str,
+    forced: set[str],
+    dev_subset: int,
+    role: str = "dev",
+    frozen: dict[str, str] | None = None,
 ) -> tuple[dict, np.ndarray, np.ndarray]:
     """Counts, source mask and the scored mask: a hashed dev subset (dev) or all final stations."""
-    reasons = D.exclusion_reasons(panel)
+    reasons, roles = D.cohort_membership(panel, salt, forced, frozen)
     p95_zero = D.p95_is_zero_before_t0(panel)
-    roles = D.assign_roles(panel.keys, salt, forced)
     keep = reasons == ""
     counts: dict = {"exclusions": {}, "roles": {}, "p95_zero_before_t0_among_kept": {}}
     for city in sorted(set(panel.cities)):
@@ -292,7 +297,12 @@ def run_dataset(
     forced = set(json.loads(L.resolve(cfg["forced_source_file"]).read_text())["stations"])
     role = "dev" if final_lambda is None else "final"
     counts, source_mask, eval_mask = cohort(
-        panel, cfg["salt"], forced, cfg.get("dev_subset", 0), role
+        panel,
+        cfg["salt"],
+        forced,
+        cfg.get("dev_subset", 0),
+        role,
+        read_cohort(cfg, dataset, input_hashes),
     )
     LOGGER.info("%s cohort %s", dataset, json.dumps(counts))
     days = D.DATASETS[dataset]["days"]

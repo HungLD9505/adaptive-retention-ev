@@ -29,6 +29,21 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def read_cohort(cfg: dict, dataset: str, input_hashes: dict) -> dict[str, str] | None:
+    if not cfg.get("cohort_file"):
+        return None
+    path = resolve(cfg["cohort_file"])
+    manifest = json.loads(path.read_bytes())
+    if manifest["salt"] != cfg["salt"] or manifest["forced_source_sha256"] != sha256_file(
+        resolve(cfg["forced_source_file"])
+    ):
+        raise ValueError(f"{path}: frozen cohort has a different salt or forced-source list")
+    entry = manifest["datasets"][dataset]
+    if entry["input_sha256"] != input_hashes:
+        raise ValueError(f"{path}: frozen cohort has different hourly inputs for {dataset}")
+    return entry["stations"]
+
+
 def lambda_from_manifests(paths: list[Path]) -> dict:
     """Dev lambda*(k) per dataset pooled over dev runs: geometric median over their seeds."""
     by_k: dict[str, dict[int, dict[int, float]]] = {}

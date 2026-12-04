@@ -97,6 +97,37 @@ class SettingsAndCohortTests(unittest.TestCase):
         self.assertEqual(counts["final_scored"], int(final.sum()))
         self.assertGreater(counts["final_scored"], 0)
 
+    def test_frozen_cohort_preserves_the_split_and_rejects_changed_inputs(self) -> None:
+        from ev_coldstart import data as D
+        from tools.coldstart_e2e import cohort, load_panel
+        from tools.coldstart_freeze_cohort import build_cohort
+        from tools.coldstart_inputs import read_cohort
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv = root / "hourly.csv"
+            write_fixture(csv, stations=14)
+            forced = root / "forced.json"
+            forced.write_text(json.dumps({"stations": []}))
+            path = root / "cohort.json"
+            cfg = {**final_config(csv, forced), "cohort_file": str(path)}
+            path.write_text(json.dumps(build_cohort(cfg, root)))
+            panel, hashes = load_panel("urbanev", [str(csv)], root)
+            frozen = read_cohort(cfg, "urbanev", hashes)
+            self.assertIsNotNone(frozen)
+            for role in ("dev", "final"):
+                counts, src, scored = cohort(panel, "a", set(), 99, role)
+                frozen_counts, frozen_src, frozen_scored = cohort(
+                    panel, "a", set(), 99, role, frozen
+                )
+                self.assertEqual(frozen_counts, counts)
+                np.testing.assert_array_equal(frozen_src, src)
+                np.testing.assert_array_equal(frozen_scored, scored)
+            with self.assertRaisesRegex(ValueError, "different hourly inputs"):
+                read_cohort(cfg, "urbanev", {str(csv): "wrong"})
+            with self.assertRaisesRegex(ValueError, "does not match the hourly station IDs"):
+                D.cohort_membership(panel, "a", set(), {})
+
 
 class LockTests(unittest.TestCase):
     def test_lock_refuses_incomplete_or_unlocked_config(self) -> None:

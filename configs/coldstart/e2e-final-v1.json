@@ -1,6 +1,7 @@
 {
   "description": "Template for the single final run (#139 rule 5, section 8; #141). Fill every TODO from accepted dev results, set locked to true, commit, run tools/coldstart_lock.py lock and commit the lock file before tools/coldstart_e2e.py --role final. Steps: (1) train_from is the tuned-settings file used by the accepted dev-v3 runs; (2) tools/coldstart_lock.py fill-lambda --manifests <all dev-v3 manifests> writes dev_lambda_star; (3) lambda_grid is the declared final grid for M10 and the lambda curve, taken from the dev lambda curves; (4) check against docs/data/COLDSTART_ANALYSIS_PLAN.md. Final scores all final stations; there is no dev_subset.",
   "locked": false,
+  "cohort_file": "configs/coldstart/cohort-v1.json",
   "salt": "coldstart-139-v1",
   "forced_source_file": "configs/coldstart/old-final-stations.json",
   "seeds": [

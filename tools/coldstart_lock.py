@@ -26,7 +26,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tools.coldstart_inputs import ROOT, lambda_from_manifests, resolve, sha256_file
+from tools.coldstart_inputs import ROOT, lambda_from_manifests, read_cohort, resolve, sha256_file
 
 DEFAULT_PLAN = "docs/data/COLDSTART_ANALYSIS_PLAN.md"
 ANALYSIS_CODE = "tools/coldstart_analyze.py"
@@ -71,7 +71,7 @@ def lock_path(config: Path) -> Path:
 
 
 def referenced_files(cfg: dict) -> list[str]:
-    return [cfg["forced_source_file"], *([cfg["train_from"]] if cfg.get("train_from") else [])]
+    return [cfg[key] for key in ("forced_source_file", "train_from", "cohort_file") if cfg.get(key)]
 
 
 def execution_hashes() -> dict[str, str]:
@@ -192,6 +192,10 @@ def verify_lock(config: Path, data_root: Path = ROOT) -> dict:
     lock = json.loads(path.read_text())
     cfg = json.loads(config.read_bytes())
     problems = final_config_problems(cfg)
+    if cfg.get("cohort_file"):
+        for tracked in (config, path, *(resolve(f) for f in referenced_files(cfg))):
+            if not committed_unchanged(tracked):
+                problems.append(f"{tracked} must be committed for Final")
     if sha256_bytes(config.read_bytes()) != lock["config_sha256"]:
         problems.append("config bytes do not match config_sha256 in the lock")
     plan = resolve(lock["analysis_plan"])
@@ -251,6 +255,8 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
         config_sha = config_sha or m["config_sha256"]
         if m["config_sha256"] != config_sha:
             raise LockError(f"{path}: dev configs differ")
+        if cfg.get("cohort_file"):
+            verify_dev_scores(cfg, path, m)
         for dataset, info in m["datasets"].items():
             if not info["lambda"] and m.get("m9_from"):
                 continue
@@ -269,6 +275,31 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
                 seen.add(cell)
     if seen != expected:
         raise LockError(f"Missing dev λ cells: {sorted(expected - seen)}")
+
+
+def verify_dev_scores(cfg: dict, manifest_path: Path, manifest: dict) -> None:
+    """Verify score integrity and the exact dev station roster before selecting λ."""
+    import numpy as np
+    import pandas as pd
+
+    path = manifest_path.with_name("station_mae.csv")
+    if not path.is_file() or manifest.get("station_mae_sha256") != sha256_file(path):
+        raise LockError(f"{path}: dev station scores do not match the manifest")
+    scores = pd.read_csv(path)
+    keys = ["dataset", "seed", "k", "method", "station"]
+    if (
+        scores.duplicated(keys).any()
+        or not np.isfinite(scores["mae"]).all()
+        or set(scores["dataset"]) != set(manifest["datasets"])
+    ):
+        raise LockError(f"{path}: invalid or duplicate dev scores")
+    for dataset, info in manifest["datasets"].items():
+        cohort = read_cohort(cfg, dataset, info["input_sha256"])
+        expected = {station for station, role in cohort.items() if role == "dev"}
+        table = scores[scores["dataset"] == dataset]
+        for _, group in table.groupby(["seed", "k", "method"], dropna=False):
+            if set(group["station"]) != expected:
+                raise LockError(f"{path}: scores do not cover the full {dataset} dev cohort")
 
 
 GRID_RULE = (

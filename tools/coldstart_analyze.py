@@ -18,7 +18,7 @@ from scipy import stats
 
 from ev_coldstart import data as D
 from ev_coldstart.evaluate import hodges_lehmann, primary_test, sign_test, symmetry_test
-from tools.coldstart_inputs import sha256_file
+from tools.coldstart_inputs import read_cohort, sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRASTS = {
@@ -199,8 +199,12 @@ def station_features(manifest: dict, data_root: Path) -> pd.DataFrame:
     rows = []
     for dataset, spec in cfg["datasets"].items():
         panel = D.concat_panels([D.read_hourly_csv(data_root / f, dataset) for f in spec["files"]])
-        reasons = D.exclusion_reasons(panel)
-        roles = D.assign_roles(panel.keys, cfg["salt"], forced)
+        hashes = (
+            {f: sha256_file(data_root / f) for f in spec["files"]} if cfg.get("cohort_file") else {}
+        )
+        reasons, roles = D.cohort_membership(
+            panel, cfg["salt"], forced, read_cohort(cfg, dataset, hashes)
+        )
         t0 = panel.t0_index
         source = panel.values[(reasons == "") & (roles == "source"), :t0]
         with np.errstate(all="ignore"):
@@ -358,6 +362,39 @@ def report(
     (out / "report.md").write_text("\n".join(lines))
 
 
+def validate_final_scores(run: Path, manifest: dict, cells: set[tuple[str, int, int]]) -> None:
+    """Check the declared method matrix and the locked cohort before averaging scores."""
+    cfg = manifest["config"]
+    frame = pd.read_csv(run / "station_mae.csv")
+    if not np.isfinite(frame["mae"]).all() or (frame["mae"] < 0).any():
+        raise ValueError(f"{run}: invalid station MAE")
+    common = {"M1", "M2", "M5", "M7", "M8", "M8prime", "M9", "M10"}
+    common.update(f"L2SP_{lam:g}" for lam in cfg["lambda_grid"])
+    expected = set()
+    for d, seed, k in cells:
+        methods = set(common)
+        if k >= 2:
+            methods.add("M3")
+        if cfg.get("chronos") and seed == cfg["seeds"][0]:
+            methods.add("M11")
+        expected.update((d, seed, k, method) for method in methods)
+    groups = frame.groupby(["dataset", "seed", "k", "method"], sort=False, dropna=False)
+    if set(groups.groups) != expected:
+        raise ValueError(f"{run}: missing or unexpected Final methods")
+    by_dataset = {}
+    for dataset, info in manifest["datasets"].items():
+        cohort = read_cohort(cfg, dataset, info["input_sha256"])
+        by_dataset[dataset] = (
+            {k for k, role in cohort.items() if role == "final"} if cohort else None
+        )
+    for (dataset, _, _, _), group in groups:
+        keys = set(group["station"])
+        count = manifest["datasets"][dataset]["counts"]["final_scored"]
+        frozen = by_dataset[dataset]
+        if len(group) != len(keys) or len(keys) != count or (frozen is not None and keys != frozen):
+            raise ValueError(f"{run}: station scores do not cover the locked {dataset} cohort")
+
+
 def validate_final_manifests(runs: list[Path], manifests: list[dict]) -> None:
     """Require a common lock and exactly one run for every declared dataset, seed and k."""
     first_lock = manifests[0].get("lock") or {}
@@ -383,6 +420,7 @@ def validate_final_manifests(runs: list[Path], manifests: list[dict]) -> None:
         cells = {(d, s, k) for d in cfg["datasets"] for s in cfg["seeds"] for k in ks}
         if not cells <= expected or seen & cells:
             raise ValueError(f"{run}: unexpected or overlapping Final coverage")
+        validate_final_scores(run, manifest, cells)
         seen.update(cells)
     if seen != expected:
         raise ValueError(f"Missing Final cells: {sorted(expected - seen)}")

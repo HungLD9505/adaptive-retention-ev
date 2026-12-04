@@ -54,6 +54,25 @@ class Panel:
         )
 
 
+def cohort_membership(
+    panel: Panel, salt: str, forced: set[str], frozen: dict[str, str] | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return exclusions and roles, optionally reading a previously frozen assignment."""
+    if frozen is None:
+        return exclusion_reasons(panel), assign_roles(panel.keys, salt, forced)
+    keys = panel.keys
+    if frozen.keys() != set(keys):
+        raise ValueError(f"{panel.dataset}: frozen cohort does not match the hourly station IDs")
+    allowed = {"source", "dev", "final", *EXCLUSION_ORDER}
+    if not set(frozen.values()) <= allowed or any(
+        frozen[key] in {"dev", "final"} for key in forced & frozen.keys()
+    ):
+        raise ValueError(f"{panel.dataset}: invalid station status in the frozen cohort")
+    statuses = np.array([frozen[key] for key in keys])
+    excluded = np.isin(statuses, EXCLUSION_ORDER)
+    return np.where(excluded, statuses, ""), np.where(excluded, "", statuses)
+
+
 def read_hourly_csv(path: Path, dataset: str) -> Panel:
     """Read one processed hourly.csv (#16/#17 format) into a station x day x hour panel."""
     import pandas as pd
@@ -101,7 +120,7 @@ def concat_panels(panels: list[Panel]) -> Panel:
     )
 
 
-def exclusion_reasons(panel: Panel) -> np.ndarray:
+def exclusion_reasons(panel: Panel, *, exact_duplicates: bool = False) -> np.ndarray:
     """First matching exclusion reason per station, or '' if kept (#139 §4)."""
     values = panel.values.reshape(len(panel.keys), -1)
     reasons = np.array([""] * len(values), dtype=object)
@@ -115,9 +134,14 @@ def exclusion_reasons(panel: Panel) -> np.ndarray:
     for index in np.argsort(panel.keys):
         if reasons[index]:
             continue
-        digest = hashlib.sha256(
-            np.nan_to_num(values[index], nan=-1.0).round(6).tobytes()
-        ).hexdigest()
+        series = values[index]
+        if exact_duplicates:
+            valid = np.isfinite(series)
+            normalized = np.where(valid & (series != 0), series, np.float32(0))
+            identity = valid.tobytes() + normalized.tobytes()
+        else:
+            identity = np.nan_to_num(series, nan=-1.0).round(6).tobytes()
+        digest = hashlib.sha256(identity).hexdigest()
         if digest in seen:
             reasons[index] = "duplicate"
         else:

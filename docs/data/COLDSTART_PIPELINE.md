@@ -5,6 +5,11 @@ Implementation of the unified framework in
 [#141](https://github.com/HungLD9505/adaptive-retention-ev/issues/141). One experiment: every
 method row is scored on the same dev stations, days and hours.
 
+The current implementation trains a single source checkpoint on all source stations of each
+dataset. For CHARGED this pools source stations across cities. The frozen cohort contains station
+IDs, roles or exclusions, and input hashes. The Final runner and its analysis read this assignment
+from `configs/coldstart/cohort-v1.json`. The source and prepared hourly archives remain external.
+
 ## What each module does
 
 | Module | Responsibility | #139 reference |
