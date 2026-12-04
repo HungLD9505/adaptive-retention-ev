@@ -109,3 +109,86 @@ analysis and the lock step.
    the sign-test protocol, the dev-to-final locking, and the honest findings (for example, if
    Chronos-2 zero-shot beats all transfer rows, say so and explain what that means for the gap).
 5. **Team review.** Each member reads the final PDF and the slides before submission.
+
+## Rules for the next owner (read before step 1)
+
+These come from AGENTS.md and the #139 framework. Breaking one makes the final result invalid or
+unreviewable.
+
+**Branches and PRs**
+1. Review PR #142 and PR #143 first, as the peer reviewer (you are not their author). Merge
+   only with green CI and your approval. Never push to `main`; never force-push.
+2. Do the lock and final work on a new branch from `dev` after #142 is merged (for example
+   `feat/141-final-run`), with its own PR to `dev` linked to #141. Someone other than you
+   approves that PR.
+3. Repo text (docs, commits, PRs, issue comments) in English. No secrets or tokens in git.
+
+**Data and runs**
+4. No GPU training on laptops; use Kaggle or Colab. Never modify raw archives or the processed
+   data release.
+5. Run folders, zips and checkpoints stay outside git (`TFL-EV-runs/`). Share them as release
+   assets, not commits. Never overwrite or delete a run folder, including failed ones.
+6. Do not edit run outputs by hand (manifest, CSV, logs).
+
+**Method (frozen)**
+7. Do not change the task, cohorts, salt, seeds, k grid, rows M1–M11, tuned settings, λ search,
+   statistics or analysis plan. If something looks wrong, open an issue and ask; do not fix it
+   silently. A real change means a new config version and a separate reviewed PR.
+8. Lock before final: `e2e-final-v1.json` must have `"locked": true`, be committed, and have its
+   lock file committed in `configs/coldstart/locks/`. `coldstart_e2e --role final` refuses to
+   run otherwise; never bypass that check. After locking, do not touch `ev_coldstart/`,
+   `tools/`, the config or `docs/data/COLDSTART_ANALYSIS_PLAN.md` until all final jobs finish.
+9. Final runs **once**: 5 seeds (0–4) × 2 datasets, all final stations. No reruns to get better
+   numbers, no dropping seeds, stations or rows. If a job dies for infrastructure reasons
+   (quota, disconnect), rerun only that job with the same locked config and record it in the
+   thesis run index (appendix B).
+10. Do not look at final-station results before the lock.
+
+**Reporting**
+11. Every number in the thesis comes from `coldstart_analyze` / `coldstart_thesis_tables` /
+    `coldstart_figures` outputs of the final runs. No hand-typed or rounded-by-hand results;
+    no numbers from the old thesis.
+12. The sign test is the primary test (Holm per dataset and RQ); report negative and null results
+    as they are (for example M8 not beating M7, Chronos-2 beating transfer rows, failed gates).
+    Do not write that the gap, novelty or effectiveness is "proven".
+13. Dev results are labelled dev and descriptive; only final results answer the RQs.
+
+## Checks before moving to the next step
+
+Run this on each run folder (dev or final) before using it:
+
+```sh
+python - <<'PY' TFL-EV-runs/<run_id>
+import csv, json, sys, pathlib
+run = pathlib.Path(sys.argv[1])
+m = json.load(open(run / "manifest.json"))
+rows = list(csv.DictReader(open(run / "station_mae.csv")))
+ks = sorted({int(r["k"]) for r in rows}); methods = sorted({r["method"] for r in rows})
+bad = [r for r in rows if r["mae"] in ("", "nan", "NaN")]
+print(m["run_id"], m["role"], m["code_version"], "lock:", m["lock"])
+print("stations:", len({r["station"] for r in rows}), "k:", ks, "NaN MAE:", len(bad))
+print("rows:", [x for x in methods if not x.startswith("L2SP_")])
+PY
+```
+
+| Check | Expected |
+|---|---|
+| `role` | `dev` for dev-v3, `final` for final runs |
+| `lock` | `null` for dev; the committed lock for final |
+| k | `[1, 2, 4, 7, 14, 28, 56]` |
+| Rows | M1, M2, M3, M5, M7, M8, M9, M11 (plus M10 and the `L2SP_*` curve); M3 starts at k = 2 |
+| Stations | UrbanEV dev 285; CHARGED dev and all final counts must match the cohort tables in thesis ch03 and the manifest |
+| NaN MAE | 0 |
+| Seeds | dev-v3: 3 per dataset; final: 5 per dataset (0–4) |
+
+## Definition of done for #141
+
+- [ ] Six dev-v3 runs (2 datasets × 3 seeds) pass the checks; combined analysis saved.
+- [ ] `e2e-final-v1.json` locked; lock file committed; PR reviewed.
+- [ ] Ten final runs (2 datasets × 5 seeds) pass the checks; all run folders attached to a release.
+- [ ] Final analysis, thesis tables and figures generated from those runs only.
+- [ ] Thesis v2 has no `\todo{}` and no `% TODO verify`; compiles; matches the FPT template.
+- [ ] Every thesis number traces to a generated table or figure; appendix B lists every run ID.
+- [ ] New submission package and v2 defense slides and notes.
+- [ ] #142, #143 and the final-run PR merged into `dev` with peer approval and green CI.
+- [ ] Issue #141 closed only when every box above is ticked.
