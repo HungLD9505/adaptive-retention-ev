@@ -34,8 +34,8 @@ flowchart TB
 ## Summary (one page)
 
 - **Task.** Forecast the next day's 24 hourly kWh values for a charging station that has only $k$ days of its own data, with $k$ from 1 to 56.
-- **Question.** Should a new station transfer knowledge from other stations in its city, how strongly should it keep that knowledge, and for which stations does it pay off?
-  - **RQ1.** With $k$ days, which approach forecasts best: seasonal naive, target-only, transfer from same-city stations, or zero-shot Chronos-2?
+- **Question.** Should a new station transfer knowledge from established stations in the same dataset, how strongly should it keep that knowledge, and for which stations does it pay off?
+  - **RQ1.** With $k$ days, which approach forecasts best: seasonal naive, target-only, transfer from established stations in the same dataset, or zero-shot Chronos-2?
   - **RQ2.** How strongly should a transferred model stay near its source model (λ)? Should λ change as the station accumulates data? This is the "adaptive" part of the title.
   - **RQ3.** Which stations gain from transfer and retention and which lose? Can this be predicted from the first $k$ days?
 - **One experiment.** Ten methods run on the same stations, the same days and the same metric. Settings are chosen on dev stations, and the final run happens once. Each RQ is a comparison between rows of one results table. Rules learned on one dataset are checked on the other without re-tuning.
@@ -197,6 +197,7 @@ The three questions run in order: should we transfer (RQ1), then how much to kee
 **Comparability rules**
 1. Within each $k$, every row is scored on the same (station, day, hour) cells.
 2. At $T_0$, every row sees only the $k$ days of target history plus calendar inputs. After $T_0$, every row sees the same accumulated labels. Transfer rows also see source stations before $T_0$.
+   Each dataset has one shared source checkpoint. CHARGED pools the source stations across its cities, so its transfer contrasts estimate the effect of a pooled source model.
 3. The metric is relative MAE against each station's own naive.
 4. Every row gets the same tuning budget, on dev only.
 5. Contrasts and tests are frozen before final, and final runs once.
@@ -239,7 +240,7 @@ $$\lambda^*=\max\{\lambda\in\Lambda:\bar E(\lambda)\le\bar E_{\min}+\mathrm{SE}\
 $$\log\lambda(n)=\mathrm{interp}\big(\log n;\{\log k_i,\log\lambda^*(k_i)\}\big),\quad n=k+\tau,\quad \lambda(n)=\lambda^*(56)\text{ for }n>56$$
 - (13) Retention distance, used to check that the λ grid spans frozen to free [Ours; cf. Nagarajan & Kolter 2019]:
 $$r=\frac{\lVert\theta-\theta_{\mathrm{src}}\rVert}{\lVert\theta_{\mathrm{src}}\rVert}$$
-- Other settings (learning rate, epochs, size) use TPE (Bergstra et al. 2011) via Optuna (Akiba et al. 2019), with an equal budget per row.
+- Other settings (learning rate, epochs, size) use TPE (Bergstra et al. 2011) via Optuna (Akiba et al. 2019), with an equal search budget. M3 has its own tuned settings. Transferred rows share the M7 training settings and source checkpoint. M7, the L2-SP probes, M8 and M9 draw corresponding target windows for each station and seed so the contrast isolates the retention coefficient or schedule.
 
 **Evaluation and tests**
 - Station MAE in kWh is computed over valid evaluation cells and averaged over seeds.
@@ -287,7 +288,7 @@ $$\mu_s=\overline{y_s},\quad \mathrm{CV}_s=\sigma_s/\mu_s,\quad z_s=\text{share 
 
 ## 8. Declared contrasts, frozen before final
 
-Each contrast is computed at every $k$ and for each dataset.
+Each contrast is computed at every applicable $k$ for each dataset. At $k=1$, M3 is unavailable. M7 vs M3 and the transfer gain $\ell^{\mathrm{TL}}$ are reported as unavailable at that budget.
 
 - **RQ1:** M7 vs M3 · M7 vs M1 and M2 · M11 vs M1 · M7 vs M11 · M5 vs M7
 - **RQ2:** M8 vs M7 · M8 vs M5 · M9 vs M8 · gap from M8 to M10 · M8′ vs M8 and M8′ vs M7 (cross-dataset) · $\lambda^*(k)$ curve
@@ -304,7 +305,7 @@ Gates check that the experiment can measure what it claims. They never require a
 1. Main table: Rel for all 10 rows × $k$ × dataset.
 2. RQ1 figure: error-vs-$k$ curves.
 3. RQ2 figures: error-vs-λ curves per $k$, the $\lambda^*(k)$ curve, M9 vs M8 vs M10, and the M8′ cross-dataset result.
-4. RQ3 figure and table: gain by station feature, plus the "which stations should transfer" rule and its cross-dataset check.
+4. RQ3 figure and table: gain by station feature and the cross-dataset sign check. These analyses assess feature associations. A prediction rule for a newly deployed station requires separate definition, locking and evaluation.
 5. Contrast table: effect in %, 95% CI, Holm-adjusted p, MDE.
 6. Appendix: constants register, sensitivity checks, exclusion counts, compute cost.
 
