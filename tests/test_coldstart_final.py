@@ -228,6 +228,21 @@ class ProposeGridTests(unittest.TestCase):
             forced.write_text(json.dumps({"stations": []}))
             config = root / "final.json"
             config.write_text(json.dumps({**final_config(root / "x.csv", forced), "locked": False}))
+            from ev_coldstart.replay import WINDOW_SAMPLING
+
+            complete = json.loads(urban.read_bytes())
+            complete.update(
+                window_sampling=WINDOW_SAMPLING,
+                config_sha256="dev-config-hash",
+                code_version={"dirty": False},
+            )
+            info = complete["datasets"]["urbanev"]
+            info["input_sha256"] = {"hourly.csv": "input-hash"}
+            info["lambda"].extend(
+                {"seed": seed, "k": k, "j_lo": -1, "j_hi": 1, "lambda_star": 1.0}
+                for seed, k in ((2, 2), (1, 7), (2, 7))
+            )
+            urban.write_text(json.dumps(complete))
             argv = ["propose-grid", "--config", str(config), "--manifests", str(urban)]
             self.assertEqual(L.main(argv), 0)
             self.assertEqual(json.loads(config.read_text())["lambda_grid"], [0.01, 1])  # no write
