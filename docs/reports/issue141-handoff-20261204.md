@@ -118,7 +118,10 @@ The submitted CHARGED implementation pretrains one model on pooled source statio
 pool in the protocol and thesis when interpreting CHARGED. Keep the original author’s running
 notebooks and all archived outputs intact. This follow-up gives each station a replay RNG stream
 independent of variant batching. The original dev-v3 artifacts document the original sampler.
-Reproduce dev under the matched-window sampler before proposing a grid or filling final λ values.
+Reproduce dev with `coldstart_e2e --window-sampling station-seed-k-v1` before proposing a grid or
+filling final λ values. For generated dev notebooks pass
+`--extra-args "--window-sampling station-seed-k-v1"`. The Final template sets the sampler in the
+configuration covered by the lock. Historical configs without a sampler reproduce the old replay.
 
 These come from AGENTS.md and the #139 framework. Breaking one makes the final result invalid or
 unreviewable.

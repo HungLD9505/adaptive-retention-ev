@@ -121,7 +121,9 @@ class BackboneTests(unittest.TestCase):
 
         from ev_coldstart import replay
 
-        settings = replay.TrainSettings(6, 7, 0.01, 6, 3, 2, 4, backbone="dlinear")
+        settings = replay.TrainSettings(
+            6, 7, 0.01, 6, 3, 2, 4, backbone="dlinear", window_sampling=replay.WINDOW_SAMPLING
+        )
         k, days = 3, 2
         series = np.repeat(np.arange(1, 6, dtype=np.float32)[:, None], (k + days) * 24, 1)
         calendar = np.zeros((5, (k + days) * 24, 32), dtype=np.float32)

@@ -146,6 +146,32 @@ def dev_manifest(path: Path, run_id: str, records: dict[str, list[tuple]]) -> Pa
 
 
 class ProposeGridTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_TORCH, "torch not installed")
+    def test_dev_lambda_requires_matched_sampler_and_complete_seed_coverage(self) -> None:
+        from ev_coldstart.replay import WINDOW_SAMPLING
+        from tools import coldstart_lock as L
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = dev_manifest(
+                Path(tmp) / "dev.json", "dev-u", {"urbanev": [(s, 2, -2, 1, 0.1) for s in range(3)]}
+            )
+            cfg = {"datasets": {"urbanev": {}}, "k_grid": [2]}
+            with self.assertRaisesRegex(L.LockError, "expected a matched-window dev manifest"):
+                L.verify_dev_sources(cfg, [path])
+            m = json.loads(path.read_text())
+            m.update(
+                window_sampling=WINDOW_SAMPLING,
+                config_sha256="config",
+                code_version={"dirty": False},
+            )
+            m["datasets"]["urbanev"]["input_sha256"] = {"input.csv": "input-hash"}
+            path.write_text(json.dumps(m))
+            L.verify_dev_sources(cfg, [path])
+            m["datasets"]["urbanev"]["lambda"].pop()
+            path.write_text(json.dumps(m))
+            with self.assertRaisesRegex(L.LockError, "Missing dev"):
+                L.verify_dev_sources(cfg, [path])
+
     def test_grid_spans_dev_brackets_and_covers_lambda_star(self) -> None:
         from tools import coldstart_e2e
         from tools import coldstart_lock as L

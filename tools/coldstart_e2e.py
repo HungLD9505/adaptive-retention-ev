@@ -529,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         "--chronos-cache", help="Folder of M11 forecasts shared by jobs, keyed by an input hash"
     )
     parser.add_argument("--seeds", type=int, nargs="+", help="Override config seeds (recorded)")
+    parser.add_argument("--window-sampling", choices=[R.WINDOW_SAMPLING], help="Opt in on dev")
     parser.add_argument("--datasets", nargs="+", help="Run only these datasets (recorded)")
     parser.add_argument(
         "--lambda-from",
@@ -554,6 +555,8 @@ def main(argv: list[str] | None = None) -> int:
 
     lock = None
     if args.role == "final":
+        if args.window_sampling:
+            parser.error("--role final must use the window sampling scheme from the lock")
         if args.lambda_from or args.no_chronos:
             parser.error("--role final takes lambda* from the locked config and needs Chronos")
         try:
@@ -564,6 +567,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = json.loads(Path(args.config).read_text())
     config_sha256 = hashlib.sha256(Path(args.config).read_bytes()).hexdigest()
     overrides: dict = {}
+    if args.window_sampling:
+        cfg["train"]["window_sampling"] = overrides["window_sampling"] = args.window_sampling
     if args.k_list:
         if not set(args.k_list) <= set(cfg["k_grid"]) or len(set(args.k_list)) < len(args.k_list):
             parser.error(f"--k-list must list distinct k of the k_grid {cfg['k_grid']}")
@@ -665,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
         "chronos_cache": args.chronos_cache,
         "config_sha256": config_sha256,
         "station_mae_sha256": sha256_file(run_dir / "station_mae.csv"),
-        "window_sampling": R.WINDOW_SAMPLING,
+        "window_sampling": cfg["train"].get("window_sampling", R.LEGACY_WINDOW_SAMPLING),
         "code_version": version,
         "runtime": {
             "python": sys.version,

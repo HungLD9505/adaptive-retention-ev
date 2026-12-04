@@ -26,6 +26,7 @@ from ev_coldstart.model import (
 
 HOURS = 24
 WINDOW = 2 * HOURS
+LEGACY_WINDOW_SAMPLING = "chunk-v1"
 WINDOW_SAMPLING = "station-seed-k-v1"
 LOGGER = logging.getLogger(__name__)
 
@@ -41,10 +42,13 @@ class TrainSettings:
     chunk_size: int
     amp: bool = False  # fp16 autocast for the forward pass on CUDA (declared in the config)
     backbone: str = "gru"  # "gru", "lstm" or "dlinear" (#139 eq. 4, chosen on dev)
+    window_sampling: str = LEGACY_WINDOW_SAMPLING
 
     def __post_init__(self) -> None:
         if self.backbone not in BACKBONES:
             raise ValueError(f"unknown backbone {self.backbone!r}; expected one of {BACKBONES}")
+        if self.window_sampling not in (LEGACY_WINDOW_SAMPLING, WINDOW_SAMPLING):
+            raise ValueError(f"unknown window sampling scheme {self.window_sampling!r}")
 
 
 @dataclass(frozen=True)
@@ -161,7 +165,7 @@ def _train(
     steps,
     settings,
     optimizer,
-    station_rngs,
+    rng,
     local,
     scaler,
 ):
@@ -169,10 +173,14 @@ def _train(
     pairs = available - WINDOW + 1
     if pairs <= 0 or steps <= 0:
         return
-    draws = np.stack(
-        [rng.integers(pairs, size=(steps, settings.batch_windows)) for rng in station_rngs],
-        axis=1,
-    )
+    if isinstance(rng, torch.Generator):
+        shape = (int(local.max()) + 1, settings.batch_windows)
+        draws = (torch.randint(0, pairs, shape, generator=rng) for _ in range(steps))
+    else:
+        draws = np.stack(
+            [stream.integers(pairs, size=(steps, settings.batch_windows)) for stream in rng],
+            axis=1,
+        )
     for draw in draws:
         starts = torch.as_tensor(draw, device=series.device)[local]
         inputs, z, target, mask = _windows(series[:, :available], calendar[:, :available], starts)
@@ -233,12 +241,13 @@ def replay_neural(
         scaler = torch.amp.GradScaler("cuda", enabled=_amp_on(settings, device))
         # Replay groups have different variant counts. Give each station its own stream so
         # batching cannot change its windows across free, constant-lambda and scheduled runs.
-        first_station = chunk[0][1]
-        last_station = chunk[-1][1]
-        station_rngs = [
-            np.random.default_rng([seed, k, station])
-            for station in range(first_station, last_station + 1)
-        ]
+        if settings.window_sampling == WINDOW_SAMPLING:
+            rng = [
+                np.random.default_rng([seed, k, station])
+                for station in range(chunk[0][1], chunk[-1][1] + 1)
+            ]
+        else:
+            rng = torch.Generator().manual_seed(seed * 7919 + k * 101 + start)
         frozen_rows = not bool(trains.all())
         adapted = False
         chunk_started = time.time()
@@ -269,7 +278,7 @@ def replay_neural(
                     steps,
                     settings,
                     optimizer,
-                    station_rngs,
+                    rng,
                     local,
                     scaler,
                 )

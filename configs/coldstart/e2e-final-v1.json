@@ -25,6 +25,7 @@
   "dev_lambda_star": "TODO: written by tools/coldstart_lock.py fill-lambda from dev-v3 manifests",
   "train_from": "configs/coldstart/tuned-settings-v1.json",
   "train": {
+    "window_sampling": "station-seed-k-v1",
     "hidden": 64,
     "head": 64,
     "lr": 0.001,
