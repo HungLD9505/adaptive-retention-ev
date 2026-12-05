@@ -14,8 +14,13 @@ file's hash. It does not claim that any method wins: nulls and negative results 
   seeds before any comparison.
 - Relative MAE against the station's own M1 (eq. 14); rows are summarised by the geometric mean
   of relative MAE (eq. 15) in the main table.
-- Datasets (UrbanEV, CHARGED) are analysed separately. CHARGED is pooled across cities; per-city
-  numbers are descriptive only.
+- Datasets (UrbanEV, CHARGED) are analysed separately. The CHARGED headline is pooled across
+  AMS, JHB, LOA, MEL and SPO; per-city numbers are descriptive only.
+- CHARGED SZH overlaps UrbanEV (accepted scope of 2026-10-17), so it is its own analysis unit
+  `charged_szh`. It is run and scored like every other CHARGED station, with the CHARGED lambda*
+  chosen without it (`lambda_selection_exclude_cities`). It has its own main-table block,
+  contrasts and Holm families. It never enters the CHARGED headline, the cross-dataset RQ3 sign
+  check or the RQ3 replication, and its gate G2 is not applicable.
 
 ## Declared contrasts (each at every k and for each dataset)
 
@@ -81,7 +86,8 @@ used to repair it.
 - Gains $\ell^{TL}=\log(\mathrm{MAE}_{M7}/\mathrm{MAE}_{M3})$ and
   $\ell^{RT}=\log(\mathrm{MAE}_{M8}/\mathrm{MAE}_{M7})$.
 - Features from the first $k$ days only: mean, CV, share of zero hours, correlation of the mean
-  daily profile with the source mean profile.
+  daily profile with the mean profile of its own city's source stations (one source model per
+  city).
 - Spearman ρ per feature (at least 10 stations), Holm across features; top vs bottom tertile
   compared with the Wilcoxon rank-sum (Mann-Whitney) test. Cross-dataset check: a feature
   Holm-significant on dev of dataset A replicates when its final Spearman on dataset B has the

@@ -19,7 +19,9 @@ import pandas as pd
 from tools.coldstart_analyze import CONTRASTS, merged_manifest
 
 MISSING = "--"
-DATASETS = {"urbanev": "UrbanEV", "charged": "CHARGED"}
+DATASETS = {"urbanev": "UrbanEV", "charged": "CHARGED", "charged_szh": "CHARGED SZH"}
+# RQ3 compares the two datasets that answer the RQs; SZH is reported separately (scope 2026-10-17).
+RQ3_DATASETS = ("urbanev", "charged")
 K_COLUMNS = (1, 2, 4, 7, 14, 28, 56)
 MAIN_ROWS = ("M1", "M2", "M3", "M5", "M7", "M8", "M8prime", "M9", "M10", "M11")
 MACRO_ROWS = ("M2", "M3", "M5", "M7", "M8", "M8prime", "M9", "M10", "M11")
@@ -178,8 +180,8 @@ def rq3_rows(table: pd.DataFrame) -> str:
             for k in sorted(table.k.unique()):
                 sel = table[(table.gain == gain) & (table.feature == feature) & (table.k == k)]
                 by = {r.dataset: r for r in sel.itertuples()}
-                rho = [num(getattr(by.get(d), "spearman", None), 2) for d in DATASETS]
-                holm = " / ".join(pval(getattr(by.get(d), "p_holm", None)) for d in DATASETS)
+                rho = [num(getattr(by.get(d), "spearman", None), 2) for d in RQ3_DATASETS]
+                holm = " / ".join(pval(getattr(by.get(d), "p_holm", None)) for d in RQ3_DATASETS)
                 same = MISSING
                 flags = sel.get("cross_dataset_same_sign")
                 if flags is not None and flags.notna().any():
