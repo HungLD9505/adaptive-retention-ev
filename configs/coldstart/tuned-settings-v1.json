@@ -1,0 +1,191 @@
+{
+ "tag": "v1",
+ "issue": [
+  139,
+  141
+ ],
+ "created_utc": "2026-12-03T14:13:15Z",
+ "acceptance_scope": "Training settings chosen on dev tuning stations only; not a result.",
+ "row": "M7",
+ "source_rows": "M7 settings; used by every source-initialised row",
+ "row_settings": {
+  "M3": "tuned separately with the same budget on the M7 backbone"
+ },
+ "objective": "mean over k of mean per-station log(MAE / MAE_M1); lower is better",
+ "tolerance": 0.0,
+ "rule": "Backbones whose best objective is within the tolerance of the lowest are tied; the simplest tied backbone is chosen in the order dlinear < gru < lstm.",
+ "margin_definition": "runner-up objective minus chosen objective; negative when the tie rule chose a simpler backbone over a slightly better one",
+ "datasets": {
+  "charged": {
+   "source_rows": {
+    "backbone": "gru",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.00010404904343810223,
+     "batch_windows": 128,
+     "initial_steps": 200,
+     "daily_steps": 10,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "gru"
+    },
+    "pretrain": {
+     "lr": 0.001
+    },
+    "objective": -0.27140821428782663,
+    "lowest_objective": -0.27140821428782663,
+    "tied_within_tolerance": [
+     "gru"
+    ],
+    "runner_up": {
+     "backbone": "dlinear",
+     "objective": -0.2484787809600326
+    },
+    "margin_to_runner_up": 0.02292943332779404,
+    "candidates": [
+     {
+      "run_id": "tune-charged-M7-gru-20261203T125824Z-86bb4ca-s0",
+      "backbone": "gru",
+      "objective": -0.27140821428782663,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "28210b20c5e33a9b5ece5e5001260e5d2a5e009813b71f90bf2552521ee85b8c"
+     },
+     {
+      "run_id": "tune-charged-M7-dlinear-20261203T135710Z-86bb4ca-s0",
+      "backbone": "dlinear",
+      "objective": -0.2484787809600326,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "fc363b0990aad5d6f4b122d1d1c1dfaed419ac661f079a435bb7f0f8b0439af9"
+     },
+     {
+      "run_id": "tune-charged-M7-lstm-20261203T132549Z-86bb4ca-s0",
+      "backbone": "lstm",
+      "objective": -0.23972403471860726,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "1a6ff163a7aa88bb76c74ba818c51deef3cea1f3d709b84a598d9655cad763cf"
+     }
+    ]
+   },
+   "M3": {
+    "row": "M3",
+    "backbone": "gru",
+    "backbone_from": "chosen on the source row and shared; only training settings differ",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.0006496481467993966,
+     "batch_windows": 128,
+     "initial_steps": 100,
+     "daily_steps": 20,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "gru"
+    },
+    "objective": -0.05154273289497368,
+    "run_id": "tune-charged-M3-gru-20261203T130840Z-23c9700-s0",
+    "trials": 15,
+    "trials_completed": 15,
+    "k_list": [
+     2,
+     7,
+     28
+    ],
+    "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+    "manifest_sha256": "563490dfd705466e4e1a6097ba20e4b3939bb1d7f6e8b0871abbb4885b8fd2e3"
+   }
+  },
+  "urbanev": {
+   "source_rows": {
+    "backbone": "dlinear",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.00012811278969021597,
+     "batch_windows": 128,
+     "initial_steps": 100,
+     "daily_steps": 10,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "dlinear"
+    },
+    "pretrain": {
+     "lr": 0.001
+    },
+    "objective": -0.39254544375247674,
+    "lowest_objective": -0.39254544375247674,
+    "tied_within_tolerance": [
+     "dlinear"
+    ],
+    "runner_up": {
+     "backbone": "gru",
+     "objective": -0.38535968522023056
+    },
+    "margin_to_runner_up": 0.007185758532246178,
+    "candidates": [
+     {
+      "run_id": "tune-urbanev-M7-dlinear-20261203T135044Z-86bb4ca-s0",
+      "backbone": "dlinear",
+      "objective": -0.39254544375247674,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "abe7d1ec3e02eb9723fff197ab3a89a6e91fc50a93ae18063e1f866f12c861df"
+     },
+     {
+      "run_id": "tune-urbanev-M7-gru-20261203T125530Z-86bb4ca-s0",
+      "backbone": "gru",
+      "objective": -0.38535968522023056,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "f45bb5cfcec1d4c73e65eac92cc308c983b024cc76902fca98a2d46682f42e1b"
+     },
+     {
+      "run_id": "tune-urbanev-M7-lstm-20261203T132208Z-86bb4ca-s0",
+      "backbone": "lstm",
+      "objective": -0.37459892797212463,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+      "manifest_sha256": "26d0af28d08d64d47606a49c0e2441ad2d2d79c29a88ec103d94a2d4799fd188"
+     }
+    ]
+   },
+   "M3": {
+    "row": "M3",
+    "backbone": "dlinear",
+    "backbone_from": "chosen on the source row and shared; only training settings differ",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.0006786194213847985,
+     "batch_windows": 128,
+     "initial_steps": 100,
+     "daily_steps": 20,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "dlinear"
+    },
+    "objective": -0.304525858345195,
+    "run_id": "tune-urbanev-M3-dlinear-20261203T140748Z-5fe005e-s0",
+    "trials": 15,
+    "trials_completed": 15,
+    "k_list": [
+     2,
+     7,
+     28
+    ],
+    "config_sha256": "a7aa79cb46336fe44f042b661a6c40d9f99b5b91a7088d743c68164517dd17ce",
+    "manifest_sha256": "b3985fbc6099d3167756ae60279117b33f7f392d58c429cf5f6dbdec1e1b04ad"
+   }
+  }
+ },
+ "ignored_runs": []
+}

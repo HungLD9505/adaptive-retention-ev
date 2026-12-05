@@ -1,0 +1,551 @@
+{
+"description": "station_mae.csv of the tiny dev config in tests/test_coldstart_row_settings.py, produced on CPU by origin/feat/141-p1-data at 23c9700 (before per-row settings)",
+"rows": [
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M1",
+"mae": 1.1519144154743977
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M1",
+"mae": 1.1110561499849034
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M1",
+"mae": 1.1340889462156791
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M2",
+"mae": 1.1571199642319276
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M2",
+"mae": 1.0985273720561595
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M2",
+"mae": 1.0915258036413173
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M5",
+"mae": 18.992633659638553
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M5",
+"mae": 23.31584767512077
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M5",
+"mae": 39.269403299614645
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M7",
+"mae": 9.701581325301206
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M7",
+"mae": 12.513417119565217
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M7",
+"mae": 20.38954682984104
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "L2SP_0.01",
+"mae": 11.303172063253012
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "L2SP_0.01",
+"mae": 14.847490187198067
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "L2SP_0.01",
+"mae": 24.55813463391137
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "L2SP_1",
+"mae": 18.557040662650603
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "L2SP_1",
+"mae": 22.775045289855072
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "L2SP_1",
+"mae": 38.36670956767823
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M8",
+"mae": 11.303172063253012
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M8",
+"mae": 14.847490187198067
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M8",
+"mae": 24.55813463391137
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 1,
+"method": "M9",
+"mae": 10.799436182228916
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 1,
+"method": "M9",
+"mae": 14.82484337258454
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 1,
+"method": "M9",
+"mae": 23.50971482117052
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M1",
+"mae": 1.1519144154743977
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M1",
+"mae": 1.1110561499849034
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M1",
+"mae": 1.1340889462156791
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M2",
+"mae": 1.1566810993975905
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M2",
+"mae": 1.1009826955012076
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M2",
+"mae": 1.0928094235458814
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M5",
+"mae": 18.921204819277108
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M5",
+"mae": 23.393455615942027
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M5",
+"mae": 39.306147639691716
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M7",
+"mae": 8.467821912650603
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M7",
+"mae": 11.235184556159421
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M7",
+"mae": 21.55932570146917
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "L2SP_0.01",
+"mae": 11.028145707831325
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "L2SP_0.01",
+"mae": 14.241245848429951
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "L2SP_0.01",
+"mae": 24.807626595616572
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "L2SP_1",
+"mae": 18.48526731927711
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "L2SP_1",
+"mae": 22.854661080917875
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "L2SP_1",
+"mae": 38.379768033477845
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M3",
+"mae": 12.086293298192771
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M3",
+"mae": 14.98359752415459
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M3",
+"mae": 27.99261274686898
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M8",
+"mae": 11.028145707831325
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M8",
+"mae": 14.241245848429951
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M8",
+"mae": 24.807626595616572
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 2,
+"method": "M9",
+"mae": 12.102607304216868
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 2,
+"method": "M9",
+"mae": 14.443187650966184
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 2,
+"method": "M9",
+"mae": 24.994046543834298
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M1",
+"mae": 1.1519144154743977
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M1",
+"mae": 1.1110561499849034
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M1",
+"mae": 1.1340889462156791
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M2",
+"mae": 1.1551098926957832
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M2",
+"mae": 1.1051375679347826
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M2",
+"mae": 1.0887558189200988
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M5",
+"mae": 18.891263177710844
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M5",
+"mae": 23.36832729468599
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M5",
+"mae": 39.25184399084778
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M7",
+"mae": 10.498734939759036
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M7",
+"mae": 11.810040194746376
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M7",
+"mae": 21.571695493135838
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "L2SP_0.01",
+"mae": 11.752902861445783
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "L2SP_0.01",
+"mae": 13.812452823067632
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "L2SP_0.01",
+"mae": 24.272009347904625
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "L2SP_1",
+"mae": 18.458463855421687
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "L2SP_1",
+"mae": 22.82885341183575
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "L2SP_1",
+"mae": 38.33112807080925
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M3",
+"mae": 9.321144578313254
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M3",
+"mae": 11.196276796497585
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M3",
+"mae": 21.718072615606935
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M8",
+"mae": 11.752902861445783
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M8",
+"mae": 13.812452823067632
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M8",
+"mae": 24.272009347904625
+},
+{
+"station": "urbanev|SZH|11",
+"seed": 0,
+"k": 7,
+"method": "M9",
+"mae": 11.887477409638555
+},
+{
+"station": "urbanev|SZH|3",
+"seed": 0,
+"k": 7,
+"method": "M9",
+"mae": 14.493436745169083
+},
+{
+"station": "urbanev|SZH|6",
+"seed": 0,
+"k": 7,
+"method": "M9",
+"mae": 22.268718388728324
+}
+]
+}
