@@ -141,8 +141,14 @@ class PerCitySourceTests(unittest.TestCase):
                 "k_grid": [1, 2],
                 "lambda_grid": [0.01, 1],
                 "train": TRAIN,
+                "lambda_search": {"mode": "bracket", "start": [-2, 1], "max_extra_decades": 1},
                 "pretrain": {"source_scope": "city", "epochs": 0.01, "batch": 16},
-                "datasets": {"urbanev": {"files": [str(f) for f in files]}},
+                "datasets": {
+                    "urbanev": {
+                        "files": [str(f) for f in files],
+                        "lambda_selection_exclude_cities": ["AMS"],
+                    }
+                },
             }
             config = root / "cfg.json"
             config.write_text(json.dumps(cfg))
@@ -195,6 +201,34 @@ class PerCitySourceTests(unittest.TestCase):
             self.assertEqual(
                 chosen["pretrain"]["epochs"], manifest["best"]["params"]["pretrain.epochs"]
             )
+
+
+class LambdaSelectionTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_TORCH, "torch not installed")
+    def test_excluded_city_does_not_choose_lambda(self) -> None:
+        from tools import coldstart_e2e as C
+
+        cities = np.array(["AMS", "SZH", "AMS", "SZH"])
+        cfg = {"datasets": {"charged": {"lambda_selection_exclude_cities": ["SZH"]}}}
+        selection = C.lambda_selection(cfg, "charged", cities)
+        np.testing.assert_array_equal(selection, [True, False, True, False])
+        self.assertIsNone(C.lambda_selection({"datasets": {"urbanev": {}}}, "urbanev", cities))
+        with self.assertRaisesRegex(ValueError, "no stations left"):
+            C.lambda_selection(cfg, "charged", np.array(["SZH"]))
+
+        # AMS stations prefer lambda 1, SZH stations prefer lambda 0.01; M10 follows AMS only.
+        m1 = np.ones(4)
+        maes = {
+            "M1": m1,
+            "L2SP_0.01": np.array([0.9, 0.1, 0.9, 0.1]),
+            "L2SP_1": np.array([0.5, 0.9, 0.5, 0.9]),
+            "M8": np.array([0.95, 0.95, 0.95, 0.95]),
+        }
+        final = {"lambda_grid": [0.01, 1]}
+        record = C.m10_reference(final, "charged", 0, 2, dict(maes), 1.0, selection)
+        self.assertEqual(record["m10_reference_row"], "L2SP_1")
+        record = C.m10_reference(final, "charged", 0, 2, dict(maes), 1.0)
+        self.assertEqual(record["m10_reference_row"], "L2SP_0.01")
 
 
 if __name__ == "__main__":

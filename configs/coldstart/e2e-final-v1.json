@@ -58,6 +58,9 @@
         "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
         "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
         "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ],
+      "lambda_selection_exclude_cities": [
+        "SZH"
       ]
     }
   }

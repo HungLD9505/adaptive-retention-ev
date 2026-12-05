@@ -15,7 +15,14 @@ data exposure equal across cities with 23 to 949 source stations. The default `"
 `pretrain.steps`. For CHARGED that pooled the six cities, so the dev-v3 CHARGED transfer rows
 do not answer RQ1 and are kept only as archived evidence. UrbanEV has one city, Shenzhen, so the
 scope changes only its pretraining length. The frozen cohort contains station IDs, roles or
-exclusions, and input hashes. The Final runner and its analysis read this assignment
+exclusions, and input hashes.
+
+`datasets.<name>.lambda_selection_exclude_cities` removes cities from the choice of lambda*
+(bracketing, the one-SE rule and the Final M10 reference) while every station is still replayed
+and scored. `e2e-dev-v4` and the Final template exclude CHARGED SZH, which overlaps UrbanEV
+(accepted scope of 2026-10-17): CHARGED lambda* comes from AMS, JHB, LOA, MEL and SPO, so the M8′
+cross-dataset check does not carry Shenzhen data into UrbanEV, and SZH is reported separately,
+scored with that lambda*. The Final runner and its analysis read this assignment
 from `configs/coldstart/cohort-v1.json`. The source and prepared hourly archives remain external.
 
 ## What each module does

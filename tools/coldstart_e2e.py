@@ -158,12 +158,17 @@ def select_by_bracket(
     maes: dict[str, np.ndarray],
     retention: dict[str, float],
     replay: Callable[[list[R.Variant]], None],
+    selection: np.ndarray | None = None,
 ) -> dict:
     """Choose lambda* for one (seed, k) by #139 eq. 9-11; report r per lambda (eq. 13).
 
     maes holds station MAE for M1, M5 and M7; replay(variants) adds rows to maes and retention.
-    Each lambda is replayed at most once: rows already in maes are reused.
+    Each lambda is replayed at most once: rows already in maes are reused. selection (a station
+    mask) restricts the choice to those stations; every station is still replayed and scored.
     """
+
+    def chosen(values: np.ndarray) -> np.ndarray:
+        return values if selection is None else values[selection]
 
     def ensure(exponents: list[float]) -> list[str]:
         names = [l2sp_name(10.0**e) for e in exponents]
@@ -174,16 +179,21 @@ def select_by_bracket(
         return names
 
     def probe(decades: list[int]) -> dict[int, np.ndarray]:
-        return {j: maes[n] for j, n in zip(decades, ensure([float(j) for j in decades]))}
+        names = ensure([float(j) for j in decades])
+        return {j: chosen(maes[n]) for j, n in zip(decades, names)}
 
     record = E.bracket_decades(
-        probe, maes["M7"], maes["M5"], tuple(search["start"]), search["max_extra_decades"]
+        probe,
+        chosen(maes["M7"]),
+        chosen(maes["M5"]),
+        tuple(search["start"]),
+        search["max_extra_decades"],
     )
     if not record["gate2_pass"]:
         LOGGER.warning("Gate 2 failed: lambda bracket endpoint not reached %s", record)
     exponents = E.log_grid(record["j_lo"], record["j_hi"], search.get("points_per_decade", 4))
     names = ensure(exponents)
-    grid = {10.0**e: np.log(maes[n] / maes["M1"]) for e, n in zip(exponents, names)}
+    grid = {10.0**e: np.log(chosen(maes[n]) / chosen(maes["M1"])) for e, n in zip(exponents, names)}
     chosen, best = E.one_se_lambda(grid)
     probed = [l2sp_name(10.0**j) for j in record["probed_decades"]]
     return {
@@ -197,8 +207,31 @@ def select_by_bracket(
     }
 
 
+def lambda_selection(cfg: dict, dataset: str, cities: np.ndarray) -> np.ndarray | None:
+    """Stations that choose lambda*: all, or all outside datasets.<d>.lambda_selection_exclude_cities.
+
+    CHARGED excludes SZH, which overlaps UrbanEV (scope of 2026-10-17): its lambda* then comes
+    from the other five cities, and SZH is scored with it as a separately reported city.
+    """
+    excluded = cfg["datasets"][dataset].get("lambda_selection_exclude_cities", [])
+    if not excluded:
+        return None
+    selection = ~np.isin(cities, excluded)
+    if not selection.any():
+        raise ValueError(
+            f"{dataset}: no stations left to choose lambda* after excluding {excluded}"
+        )
+    return selection
+
+
 def m10_reference(
-    cfg: dict, dataset: str, seed: int, k: int, maes: dict[str, np.ndarray], lam_star: float
+    cfg: dict,
+    dataset: str,
+    seed: int,
+    k: int,
+    maes: dict[str, np.ndarray],
+    lam_star: float,
+    selection: np.ndarray | None = None,
 ) -> dict:
     """Add the oracle row M10 to maes (final only) and return its lambda record.
 
@@ -206,7 +239,8 @@ def m10_reference(
     the lowest final mean log relative MAE for this (seed, k): a declared ceiling, never a choice.
     """
     candidates = [l2sp_name(lam) for lam in cfg["lambda_grid"]] + ["M8"]
-    best, scores = E.oracle_choice({n: maes[n] for n in candidates}, maes["M1"])
+    keep = slice(None) if selection is None else selection
+    best, scores = E.oracle_choice({n: maes[n][keep] for n in candidates}, maes["M1"][keep])
     maes["M10"] = maes[best]
     return {
         "dataset": dataset,
@@ -330,6 +364,7 @@ def run_dataset(
     ev_flat = flat[eval_mask]
     mask = E.scoring_mask(ev.values, t0, eval_days)
     ev_groups = R.source_groups(ev.cities, scope)
+    selection = lambda_selection(cfg, dataset, ev.cities)
     rows = []
     lambda_table = []
     pretrain_log = {}
@@ -415,9 +450,11 @@ def run_dataset(
             stage_one[k] = maes
             if final_lambda is not None:
                 lam_star[k] = final_lambda[k]
-                lambda_table.append(m10_reference(cfg, dataset, seed, k, maes, final_lambda[k]))
+                lambda_table.append(
+                    m10_reference(cfg, dataset, seed, k, maes, final_lambda[k], selection)
+                )
             elif search is not None:
-                record = select_by_bracket(search, maes, retention, replay)
+                record = select_by_bracket(search, maes, retention, replay, selection)
                 lam_star[k] = record["lambda_star"]
                 maes["M8"] = maes[l2sp_name(lam_star[k])]
                 lambda_table.append({"dataset": dataset, "seed": seed, "k": k, **record})
@@ -425,7 +462,11 @@ def run_dataset(
         for k, maes in stage_one.items():
             if k in lam_star:  # already chosen by bracketing
                 continue
-            grid = {lam: np.log(maes[f"L2SP_{lam:g}"] / maes["M1"]) for lam in cfg["lambda_grid"]}
+            keep = slice(None) if selection is None else selection
+            grid = {
+                lam: np.log(maes[f"L2SP_{lam:g}"][keep] / maes["M1"][keep])
+                for lam in cfg["lambda_grid"]
+            }
             chosen, best = E.one_se_lambda(grid)
             lam_star[k] = chosen
             maes["M8"] = maes[f"L2SP_{chosen:g}"]
