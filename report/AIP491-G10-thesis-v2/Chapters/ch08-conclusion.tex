@@ -1,0 +1,22 @@
+\chapter{Conclusion}\label{chap:conclusion}
+
+% Skeleton. Fill only after the final run; every claim must trace to a run ID.
+
+\section{Summary}
+This thesis studied day-ahead forecasting of hourly charging energy at EV stations with 1 to 56 days of their own history. It compared seasonal naive forecasts, a target-only network, transfer from same-city stations with and without retention towards the source model, a data-adaptive retention schedule and the zero-shot Chronos-2 foundation model, all on the same stations, days and metric, on UrbanEV and CHARGED. Choices were made on development stations, and the final run was done once on a locked configuration \todo{confirm after the final run, with run IDs}.
+
+\todo{One paragraph per RQ with the main finding, its range of $k$ and its strength of evidence, including null or negative answers.}
+
+\section{Contribution}
+\todo{Restate the four contributions of Section~\ref{sec:contribution} in the light of the results, without claiming more than the final contrasts support.}
+
+\section{Practical guidance}
+\todo{If supported by the results: what an operator of a new station should do at each history length (use seasonal naive, transfer, Chronos-2; which $\lambda$), and for which stations (RQ3 rule). If not supported, say so.}
+
+\section{Future work}
+\begin{itemize}
+  \item Retention-regularised fine-tuning of time-series foundation models such as Chronos-2, using the same protocol.
+  \item Stations followed from their actual opening date, rather than a simulated short history.
+  \item Source selection by station similarity, and probabilistic forecasts.
+  \item \todo{Items arising from the final results and limitations.}
+\end{itemize}

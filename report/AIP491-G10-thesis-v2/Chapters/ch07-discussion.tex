@@ -1,0 +1,57 @@
+\chapter{Discussion and Limitations}\label{chap:discussion}
+
+\section{Answers to the research questions}\label{sec:disc-answers}
+
+\todo{RQ1: answer in one paragraph, stating the range of $k$ where each conclusion holds and the strength of evidence (effect, CI, Holm-adjusted $p$). Include null results with their MDE.}
+
+\todo{RQ2: answer in one paragraph: shape of $\lambda^*(k)$, value of retention over free and frozen, value of the adaptive schedule M9, gap to the oracle M10, cross-dataset transfer of $\lambda^*(k)$.}
+
+\todo{RQ3: answer in one paragraph: which station features, if any, predict gains and pass the cross-dataset check.}
+
+\section{Relation to prior work}\label{sec:disc-prior}
+
+\todo{Compare with Banda et al.~\cite{banda2021} on when transfer starts to pay off, keeping the differences in task and baselines explicit; with L2-SP results in vision~\cite{li2018} on whether retention helps more with less target data; with the zero-shot Chronos-2 evidence on UrbanEV~\cite{yanes2026}; and with STDeepSeek~\cite{gu2026stdeepseek} as the closest related work. Do not claim novelty or effectiveness beyond what the final results and the gap statement in Section~\ref{sec:gap} support.}
+
+\section{Limitations}\label{sec:limitations}
+
+The limitations below are known before the final run. Further limitations found during the final run are added here \todo{limitations found in the final run}.
+
+\subsection{Data}\label{sec:lim-data}
+\begin{itemize}
+  \item \textbf{Simulated cold start.} Target history is restricted to $k$ days before $T_0$, but the stations are not new: their behaviour at $T_0$ reflects months of operation, and customers have already found them. Results describe stations with a short \emph{recorded} history, not stations in their first weeks of operation.
+  \item \textbf{Valid does not mean observed in CHARGED.} About 11.7\% of CHARGED values were filled by the publisher, yet every value is marked valid~\cite{charged2025}. Some training labels and some scored cells are therefore interpolated values. This cannot be corrected from the released files and affects all rows alike.
+  \item \textbf{Derived energy in UrbanEV.} UrbanEV energy is estimated from charging duration and rated power~\cite{urbanev2025}. Errors are errors in forecasting this estimate.
+  \item \textbf{Evaluation-window exclusion.} Stations with zero naive error on the evaluation window are removed so that the relative MAE is defined. This uses the evaluation period, removes the stations with the least activity, and applies to all rows equally.
+  \item \textbf{Six-month spans.} Each dataset covers six months, and the evaluation half covers about three. Seasonal effects longer than that are not represented.
+\end{itemize}
+
+\subsection{Small cities and cohort size}\label{sec:lim-cities}
+JHB and SPO have only 2 and 5 final stations (Table~\ref{tab:d-roles}). CHARGED is therefore tested pooled, and per-city results are descriptive. A pooled CHARGED result can be driven by its large cities (AMS, SZH) and does not imply the same result in each city.
+
+\subsection{Dev subset and selection noise}\label{sec:lim-dev}
+The backbone choice and the TPE tuning use a fixed hashed subset of 50 dev stations per dataset, out of 285 (UrbanEV) and 426 (CHARGED), to fit the compute budget, so the chosen backbone and training settings can reflect noise in that subset. The $\lambda$ selection scores all kept dev stations, which include the tuning subset, so tuning and $\lambda$ selection are not independent. The confidence intervals that define the $\lambda$ brackets are wide when the dev pool is small, so $j_{\mathrm{lo}}$ and $j_{\mathrm{hi}}$ can lie further apart, or closer together, than with more stations. The one-standard-error rule and the geometric median over three development seeds reduce but do not remove the effect of this noise on $\lambda^*(k)$. The dev MDE is reported next to the brackets for this reason.
+
+\subsection{Mixed numerical precision across devices}\label{sec:lim-precision}
+Runs are spread over free-tier Kaggle and Colab GPUs, where the networks' forward pass uses 16-bit mixed precision, and an Apple laptop GPU, where the same configuration runs in 32-bit precision. Seeds may therefore be computed at different precisions on different hardware. The device of every run is recorded, and the final report lists which seeds and datasets ran on which device \todo{device table for the final run}. Differences caused by precision alone have not been measured \todo{optional: one seed run at both precisions on dev, run ID}.
+
+\subsection{Chronos-2 context truncation and scope}\label{sec:lim-chronos}
+Chronos-2 keeps at most its maximum context length, 2048 hours in the library default. The context exceeds this once $k+\tau>85$ days, so the oldest hours are dropped from day $\tau=30$ on at $k=56$, and only on the last few evaluation days at $k=1$. The small networks see a 24\,h input window but are trained on all accumulated history, so the two kinds of rows use history differently. Chronos-2 also receives no calendar or holiday input and is used zero-shot only. Its result describes zero-shot use with these contexts; fine-tuned foundation models, which the literature reports as better or worse than zero-shot depending on the data~\cite{obermeier2026fets}, are not covered.
+
+\subsection{Method scope}\label{sec:lim-method}
+\begin{itemize}
+  \item Only one retention form, the parameter-space L2-SP penalty, is studied. Feature-space penalties, layer freezing schedules and parameter-efficient adaptation are not compared.
+  \item The backbones are small and one is chosen per dataset; conclusions about retention are conditional on that backbone.
+  \item The source is all source stations of the same dataset. Source selection by station similarity is not studied.
+  \item The task is a daily point forecast; probabilistic forecasts and intra-day updates are out of scope.
+\end{itemize}
+
+\subsection{Statistical scope}\label{sec:lim-stats}
+\begin{itemize}
+  \item Tests treat stations as independent units. Stations in the same city share weather and holidays, so their errors may be correlated, which would make the intervals too narrow.
+  \item The primary sign test and its interval need no symmetry assumption, but they have less power than the signed-rank test when the log ratios are symmetric. The secondary Hodges--Lehmann and Wilcoxon columns rely on symmetry, which was rejected in most development contrasts. The symmetry test itself is an approximate diagnostic (Section~\ref{sec:s-tests}).
+  \item Holm controls the family-wise error within each declared family, not across the whole thesis.
+  \item The literature review behind the gap statement was a targeted search, not a systematic review; relevant studies may have been missed, and STDeepSeek and Bao et al.\ were read at abstract level only~\cite{gu2026stdeepseek,bao2026timesfm}.
+\end{itemize}
+
+\section{Threats to validity from the earlier version}\label{sec:disc-earlier}
+The earlier version of this project used the same data. To avoid tuning on the test set indirectly, stations scored in its final runs are forced into the source role here, the split uses a new salt, and no constant or result from that version is reused (Section~\ref{sec:relation}). The team's knowledge of the earlier results may still have influenced design choices; the declared contrasts and the single final run limit, but cannot fully remove, this influence.
