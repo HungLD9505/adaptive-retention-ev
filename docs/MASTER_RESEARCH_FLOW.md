@@ -1,220 +1,428 @@
-# Master Research Flow — WHY → HOW → PROVE
+# Master Research Flow: unified cold-start retention study
 
-Working instructions: [WORKFLOW](WORKFLOW.md). Data acquisition: [data/README](../data/README.md).
+Working instructions: [WORKFLOW](WORKFLOW.md). Data acquisition: [data/README](../data/README.md). Tracking issue: #139.
 
-Reference repository: [HungLD9505/adaptive-retention-ev](https://github.com/HungLD9505/adaptive-retention-ev).
-
-This map explains why the research exists, how the proposed method works, and what evidence is needed for conclusions. [Report 1](../adaptive_retention_report_1.pdf) is the design reference. Preserve the core method submitted to the supervisor; propose and review extensions separately. The research gap, novelty, and effectiveness still need verification.
-
-## 1. How to read this map and interpret status
-
-Read WHY, then HOW, then PROVE. Data/protocol must be ready before running models, even though they are explained under PROVE for readability. Stages 1–14 describe the research concepts; implementation tasks are tracked in GitHub Issues.
-
-| Label | Meaning and conditions |
-|---|---|
-| **Conceptually understood** | Explained in learning discussions; does not certify team-wide understanding, implementation, or correctness. |
-| **Proposed / planned** | Included in Report 1 or a recorded plan, without corresponding completed implementation/evidence. |
-| **Implemented** | Concrete code exists; identify its module and scope. Code existence alone does not prove correct execution. |
-| **Verified by evidence** | A specific artifact/run/check supports a defined PASS scope. Distinguish stored evidence from a fresh rerun. |
-| **Blocked / unknown** | State the missing condition, limited claim, or pending decision. An unknown does not automatically block all development. |
-
-The data catalog and archive verification tool are implemented. UrbanEV hourly processing is implemented with a provisional-clock real-data QC run pending peer acceptance; model inputs, models, and controllers remain planned. Learning discussions have covered WHY and Retention/Adaptive Retention; the next topic is the Confidence-based Controller. Team-wide understanding has not been signed off.
+This document replaces the earlier WHY → HOW → PROVE map. The earlier design followed [Report 1](../adaptive_retention_report_1.pdf), with a latent retention loss, a bootstrap switching controller and forecast fusion. Following `AGENTS.md`, this PR submits the method change separately for review. The team locked the change on 3 Dec 2026. The research gap, novelty and effectiveness still need experimental evidence; nothing here is a result.
 
 ```mermaid
 flowchart TB
-    subgraph WHY["WHY — Why this research?"]
-        W1["1. Operational context"] --> W2["2. Limited target history"]
-        W2 --> W3["3. Existing approaches"]
-        W3 --> W4["4. Retention question and candidate gap"]
-    end
-    subgraph HOW["HOW — Proposed method"]
-        H5["5. Source pretraining"] --> H6["6. Target adaptation"]
-        H6 --> H7["7. Latent retention loss"]
-        H7 --> H8["8. Adaptive retention controller"]
-    end
-    subgraph PROVE["PROVE — What evidence is needed?"]
-        P9["9. Data and protocol"] --> P10["10. Baselines and experiments"]
-        P10 --> P11["11. Metrics, stability and cost"]
-        P11 --> P12["12. Ablation"]
-        P12 --> P14["14. Results, limitations and defense"]
-        P13["13. Synthetic stress tests — optional"] -.-> P14
-    end
-    W4 --> H5
-    H8 --> P10
-    W4 --> P9
-    P9 -. "implementation inputs" .-> H5
-    P12 -. "separate extension" .-> P13
+  subgraph DATA["1 · Data"]
+    R["Raw archives: UrbanEV · CHARGED (never modified)"] --> A["Remove duplicate series; exclude stations with zero naive error"]
+    A --> H["Hourly kWh + validity mask, no target imputation"]
+    H --> S{"Split by hashed station ID, per city"}
+  end
+  S -->|"~60%"| SRC["Source stations"]
+  S -->|"~20%"| DEV["Dev stations"]
+  S -->|"~20%"| FIN["Final stations (none from the old Final)"]
+  subgraph PRIOR["2 · Pretrained knowledge (data before T0 only)"]
+    SRC --> PM["Pretrain small model (backbone chosen on dev)"]
+    TS["Chronos-2, pinned checkpoint (zero-shot only)"]
+  end
+  subgraph TGT["3 · Target protocol, identical for dev and final"]
+    K["k days of target history before T0: k = 1, 2, 4, 7, 14, 28, 56"] --> ARMS["10 method rows"]
+    ARMS --> LOOP["Prequential replay: forecast, label, score, update"]
+  end
+  DEV --> K
+  FIN --> K
+  PM --> ARMS
+  TS --> ARMS
+  LOOP --> M[("One results table: station × day × k × row")]
+  M --> E["Relative MAE vs lag-24 h naive; Wilcoxon / Hodges–Lehmann; Holm"]
+  E --> Q["RQ1 · RQ2 · RQ3 contrasts and cross-dataset checks"]
 ```
 
-## 2. WHY — Research foundation
+## Summary (one page)
 
-### 1. Research Context — Operational setting
+- **Task.** Forecast the next day's 24 hourly kWh values for a charging station that has only $k$ days of its own data, with $k$ from 1 to 56.
+- **Question.** Should a new station transfer knowledge from other stations in its city, how strongly should it keep that knowledge, and for which stations does it pay off?
+  - **RQ1.** With $k$ days, which approach forecasts best: seasonal naive, target-only, transfer from same-city stations, or zero-shot Chronos-2?
+  - **RQ2.** How strongly should a transferred model stay near its source model (λ)? Should λ change as the station accumulates data? This is the "adaptive" part of the title.
+  - **RQ3.** Which stations gain from transfer and retention and which lose? Can this be predicted from the first $k$ days?
+- **One experiment.** Ten methods run on the same stations, the same days and the same metric. Settings are chosen on dev stations, and the final run happens once. Each RQ is a comparison between rows of one results table. Rules learned on one dataset are checked on the other without re-tuning.
+- **Relation to the old work.** The idea and the data pipeline are kept. The controller, fusion and hand-set constants are removed. Added: naive baselines, zero-shot Chronos-2, documented search procedures, standard statistics, a per-station analysis and the cross-dataset check.
+- **Why the design is credible.** It follows standard forecasting evaluation practice (Section 1c).
+- **What is not claimed.** No new architecture. No result is known yet, and some answers may be negative. Conclusions are limited to hourly EV charging data.
 
-Charging demand changes by hour. Forecasting may support power planning, load management, and charging coordination. The task is to use the **latest 24 hours to predict 24 hourly energy values for the next day**, at a fixed daily forecast time, with known calendar information and a missing-value mask. Describe the target as **estimated/derived energy**, not independently measured meter readings.
+Status: locked by the team on 3 Dec 2026. No code or data has changed yet. Docs PR: #140. This work does not build on the old Final, issue99 or issue119 results, and does not depend on #137.
 
-### 2. Problem Statement — Limited target data
+---
 
-Each target receives **7, 14, or 28 days of initial history**. Limited data may cause overfitting and insufficient coverage of usage patterns. This is simulated cold-start through historical replay; it does not assert that dataset stations actually just opened. The initial history budget differs from the 24-hour input window. Data continues accumulating after simulated deployment.
+## 1. Why the old experiments cannot be reused
 
-### 3. Existing Approaches — Approaches considered
+- **Three RQs, three cohorts.** RQ1 used a separate history study (issue99), RQ2 used the Final run, and fusion used a 46-station subset. The numbers are not on one scale.
+- **Adaptation too weak to measure retention.** Initial adaptation was 3 epochs on at most 27 examples with batch 64, which is about 3 Adam steps. After that it took one step per day on a single example. The λ variants barely differed: Fixed and continuous λ reached 4.8031 and 4.8062 kWh on the same four stations, and 18 of 21 group intervals in the old RQ2 contained zero (#137).
+- **Strong baselines missing.** Seasonal naive was not in the thesis tables. In the team's re-analysis of the old Final run summaries, it beat transfer on CHARGED AMS and SZH.
+- **Constants without a documented source or selection rule.**
+  - Set by hand: controller block 14 d, MBB segment 3, levels Λ, δ, α, η = α = 0.1, latent scale s_k + ε with ε = 0.001, P95 scaling, lr 1e-3, batch 64, hidden 64.
+  - Tuned on four calibration stations with no documented range or rule: λ* = 0.798445 (GP/EI), fusion w₀ = 0.430782, the epoch count.
+- **Scale-dominated metric.** MAE in kWh is dominated by large stations.
+- **Data quality.** Counts are from `data/processed/*integration-v1-20261020*`, whole period, valid hours only:
 
-| Family | Examples / questions to understand |
-|---|---|
-| Statistical methods | Seasonal Naive, ARIMA, ETS exploit time-series structure; Seasonal Naive repeats a selected cycle. |
-| Machine Learning | RF, XGBoost, SVR learn feature-demand relationships; features and outputs must fit the forecast horizon. |
-| Deep Learning | LSTM, GRU, Transformer learn sequence representations; expressive capacity does not guarantee better results with scarce data. |
-| Joint / Multi-task Learning | Learn across stations, potentially sharing representations with task-specific components. |
-| Transfer Learning | Learn from sources first, transfer a checkpoint, then adapt to each target. |
-| Meta-Learning | Learn to adapt rapidly to new tasks/stations; included as a conceptual comparison. |
+| Dataset / city | Stations | All-zero | Constant | Usable (non-constant, unique) |
+|---|---:|---:|---:|---:|
+| UrbanEV (Shenzhen) | 1682 | 50 | 0 | 1611 |
+| CHARGED AMS | 2449 | 1061 | 3 | 1168 (217 more duplicates removed) |
+| CHARGED JHB | 47 | 12 | 3 | 32 |
+| CHARGED LOA | 229 | 5 | 3 | 221 |
+| CHARGED MEL | 63 | 1 | 2 | 60 |
+| CHARGED SPO | 47 | 6 | 7 | 34 |
+| CHARGED SZH | 1445 | 68 | 519 | 858 |
 
-This is a literature map, **not a mandatory baseline list**. Transfer Learning is not assumed superior to every alternative. Check interpretations of specific papers against their originals before using them as novelty evidence.
+All CHARGED rows are marked valid, but the publisher reports interpolating about 11.7% of values (Guo et al. 2025). Valid therefore does not mean observed. The final exclusion rule uses the evaluation window, so final counts will differ slightly.
 
-### 4. Research Gap — A question whose novelty is unverified
+---
 
-Strong source retention may hinder adaptation; releasing the constraint too early may lose useful representations. Source error, predictive uncertainty, and behavioral drift are **proxies**, not direct measurements of performance differences between retention levels.
+## 1b. Kept, removed, changed, added
 
-**Candidate question:** can comparisons of observed errors from learning processes with different retention levels, switching only when improvement evidence is sufficiently clear, outperform fixed retention, Simple Online Best-λ, and proxy controllers?
+- **Kept**, after the P1 re-check:
+  - raw archive catalog and verification,
+  - hourly processing: UrbanEV 12/12 aggregation, masks, no zero-fill,
+  - hashed station split code (new salt),
+  - the forecast-before-label replay engine,
+  - the GRU model and training loop,
+  - naive baselines,
+  - run records.
+- **Removed:**
+  - the bootstrap switching controller (`ev_control/confidence.py`),
+  - forecast fusion,
+  - the latent retention penalty normalised by s_k + ε,
+  - the 15-policy bank,
+  - all fixed hyperparameters listed in Section 1,
+  - sin/cos calendar features and the Softplus output.
+- **Changed:**
+  - latent penalty → L2-SP (Eq. 7),
+  - P95 → mean-absolute scaling (Eq. 2),
+  - sin/cos → one-hot calendar plus a holiday flag (Eq. 3),
+  - 7/14/28 → the grid {1, 2, 4, 7, 14, 28, 56},
+  - MAE in kWh → relative MAE (Eqs. 14–15),
+  - moving-block bootstrap → Wilcoxon with Hodges–Lehmann intervals and Holm (Eqs. 16–19),
+  - a new split and a new final cohort.
+- **Added:**
+  - rows M2, M5, M8′, M10 and M11,
+  - λ selection (Eqs. 9–11) and the M9 schedule (Eq. 12),
+  - TPE search,
+  - gates and MDE (Eq. 20),
+  - RQ3 per-station analysis (Eqs. 21–23),
+  - the cross-dataset check,
+  - holiday calendars,
+  - batched multi-station training.
 
-The difference describes a past block, not the entire value of source knowledge or a guarantee about the future. Confidence in a performance difference differs from uncertainty in source predictions. Source knowledge does not automatically lose value as target data grows. Report 1 §1–3 and §9 limit claims; novelty checking is incomplete.
+---
 
-## 3. HOW — Proposed method
+## 1c. The evaluation design follows standard practice
 
-This section explains the **design**, not executed model code. Detailed equations and gradients are specified in Report 1 §5–7.
-
-### 5. Source Pretraining — Establish an initialization
-
-Train a GRU on a fixed set of source stations, using only permitted history before deployment. Initial design: two GRU layers, hidden size 64; an MLP combines the representation with future calendar information, and Softplus produces 24 nonnegative forecasts. Save encoder/head checkpoints. The GRU is a supporting backbone, not an established novel contribution.
-
-**Purpose:** provide an initialization learned across stations. Removing source initialization is an ablation to test.
-
-### 6. Target Adaptation — Learn target characteristics
-
-Copy compatible encoder/head parameters from source to target and adapt using exactly the assigned initial history. After deployment, forecast and store first; score/update only once all 24 valid labels have arrived, following the locked algorithm. Freeze the reference source encoder in evaluation mode; it receives no gradients.
-
-**Purpose:** accommodate target-specific behavior. Frozen Source tests the effect of making no updates.
-
-### 7. Latent Retention Loss — Control representation deviation
-
-Pass the same target input through the trainable target encoder and frozen source encoder. Retention penalizes differences between their representations, normalized per dimension by latent standard deviations computed on source-training data and then held fixed.
-
-`L_total = L_forecast + λ × L_retain`
-
-Forecast loss is mean MAE over 24 hours on the normalized scale; evaluation metrics use original units. Retention loss is the mean squared normalized latent difference, as in Report 1 equation (2); gradients do not enter the source encoder. λ = 0 means full fine-tuning, still initialized from source. A higher λ strengthens the constraint; it is neither a percentage of retained knowledge nor a learning rate. Representation similarity alone does not prove better target forecasts.
-
-**Purpose:** control representation changes during adaptation. Fixed Retention and Full Fine-tuning test the constraint's value.
-
-### 8. Adaptive Retention Controller — Decide for the next block
-
-Compare learning processes in blocks instead of fixing λ. The initial design uses **`{0, λlow, λhigh}` and 14-day blocks**; optimality is unproven. Choose the two positive λ values, initial level, and confidence configuration on development and lock them before final evaluation. Continuous/learnable λ or additional levels are extensions requiring separate review.
-
-```mermaid
-flowchart TB
-    A["Block start: fork the same model and optimizer state"] --> B["3 candidates, one retention level each"]
-    B --> C["Active branch selected before block; two shadow branches"]
-    C --> D["Daily: all 3 forecast and store before labels"]
-    D --> E["Once all 24 valid labels arrive: paired MAE, then update each branch"]
-    E --> F["Block end: enough valid days?"]
-    F -- "No" --> G["Keep the trained active branch"]
-    F -- "Yes" --> H["Bootstrap LCB of improvement over active"]
-    H -- "No challenger has LCB > δ" --> G
-    H -- "A challenger qualifies" --> I["Select using LCB and locked tie-break"]
-    G --> J["Carry selected checkpoint and optimizer into next block"]
-    I --> J
-    J --> A
-```
-
-Candidates share normalization, data, batch order, update schedules, step counts, and paired RNG. Days without complete labels are not scored, updated, or counted as valid; keep the forecast schedule and log missingness. Do not select forecast dates using advance knowledge of future label completeness.
-
-Paired MAE compares branches **on the same day**: `d = MAE_active − MAE_challenger`; positive d means the challenger was better that day. B counts days with complete valid labels. LCB is a one-sided lower confidence bound on mean improvement from a day-block bootstrap. Switch only when Bmin is met and LCB > δ. If multiple branches qualify, choose the largest LCB; ties prefer λ closest to the current level, then a fixed order. Record and lock treatment of the two challengers and repeated testing. Do not interpret confidence as a long-term safety guarantee.
-
-Decisions affect future forecasts only; never reselect past predictions after observing labels. Complete boundary scoring/update/decisions before the next affected forecast. When retaining the current level, continue the trained active branch rather than reverting to the block-start checkpoint.
-
-**Why test this:** Simple Online Best-λ may already suffice. It must share candidate/block/checkpoint/update budgets and differ only by selecting on mean MAE rather than confidence.
-
-## 4. PROVE — Experiments and evaluation
-
-### 9. Data and Protocol — Determine permitted information
-
-UrbanEV station-level data is the planned primary dataset; CHARGED is site-level and currently a benchmark within its own release. Source entities support pretraining; development entities support design/hyperparameter selection; final unseen targets evaluate the locked design. Final-stream labels may support correctly timed online updates, not design revision.
-
-**Research scope accepted by the team lead on October 17, 2026:** retain all six standard CHARGED cities as supplementary data. Report AMS/JHB/LOA/MEL/SPO as additional geographic coverage and SZH separately as a later-period Shenzhen release with extensive coordinate overlap with UrbanEV. No independent unseen-location SZH claim, whole-release all-zero site exclusion, or pooled UrbanEV/CHARGED pretraining is authorized. This accepts bounded use with upstream-processing limits; it does not certify clean/original data, strict-online readiness or implementation/input acceptance. See the [CHARGED hourly/QC profile](data/CHARGED_HOURLY_CONTRACT.md).
-
-Reference settings for input implementation are entity-hash splits of 60/20/20, separate CHARGED splits per city, `X_hist[24,7]`, `C_future[24,5]`, and `Y[24]`. Use p95 scaling from the permitted prefix, separate missing-X masks, and no filling of Y. Calendar information is known in advance; do not add unavailable weather/price features. Reference deployment dates are UrbanEV 2022-12-01 and CHARGED 2023-07-01 under the published clock. These settings require implementation, protocol review, and verification before use in experiments.
-
-Historical replay streams data chronologically to simulate limited target history. Label availability at the exclusive horizon end is an **assumption**; actual arrival, timezone/DST/bin semantics, and upstream masks remain unverified. Local causal checks cannot undo possible upstream future-dependent processing. Describe results only as a published-data benchmark until the strict causal gate is resolved.
-
-### 10. Main Experiments — Required comparisons
-
-| Baseline in Report 1 §8.1 | Question addressed |
-|---|---|
-| Seasonal Naive, with fallback | Is the method better than simple historical repetition? |
-| Target-only GRU | Does transfer help compared with learning only from the target? |
-| Frozen Source | Is target adaptation necessary? |
-| Full Fine-tuning, λ = 0 | Does retention help compared with removing the constraint? |
-| Fixed Retention | Is adaptation of retention over time useful? |
-| Simple Online Best-λ | Does confidence help beyond choosing the lowest mean MAE? |
-| Source-error / Uncertainty / Drift controllers | Do observed retention performance differences help more than proxies? |
-
-Use the same task, splits, origins, and label conditions. Give proxy controllers comparable tuning budgets. Compare related methods directly only when adaptation/reproduction and tasks are compatible; do not label a custom controller a reproduction. Lock configuration on development before final evaluation; use at least three seeds as proposed. No results for these comparisons exist in the repository yet.
-
-### 11. Evaluation — Accuracy, stability, and cost
-
-Report primary MAE and supplementary RMSE by station/site, budget, and time, in original units. Lock the aggregation unit for transfer gain against Target-only and negative transfer rate before final evaluation. When Target-only MAE is zero, report the absolute difference separately. Aggregate by station first and account for station/time dependence when reporting uncertainty.
-
-Analyze switching frequency, insufficient-evidence cases, errors after switches, and stability across seeds. An audit branch continuing the previous policy into the next block is only for retrospective analysis of harmful switches; it cannot inform the controller. Report runtime, peak memory, inference, update steps, and the full cost of three candidates. Report audit costs separately; do not describe the method as running only one GRU.
-
-### 12. Ablation — Identify each component's contribution
-
-Report 1 §8.3 requires **Without Confidence, Fixed λ, Parameter Retention, Different Block Size, Without Source Initialization**. Each tests a component with transparent protocol and cost. Without Confidence directly relates to Simple Online Best-λ; identical configurations must not be counted twice as independent evidence. All remain planned.
-
-### 13. Synthetic Stress Testing — Optional extension
-
-Possible proposals include mismatch, behavioral drift, missing-data scenarios, and recovery with explicit intervention times. These are **optional extensions**, not implemented, substitutes for public-data experiments, or proof of real events. Lock generation procedures, seeds, and recovery thresholds on development and record interventions separately. Report 1 allows stress tests with known intervention times; these specific scenarios have not been accepted as a completed design. Weekday/weekend and sparse/dense are analysis groups, not additional controller context.
-
-### 14. Results and Discussion — Answer the research questions
-
-| Research question in Report 1 | Required evidence |
-|---|---|
-| RQ1: How does retention affect error, and when do proxies fail to reflect the difference? | Paired forecasts, retention levels, proxy logs, and analysis across stations/budgets. |
-| RQ2: Does the confidence controller outperform fixed retention, online best-λ, and proxies? | Fair baselines, ablation, uncertainty, and practical improvement magnitudes. |
-| RQ3: How stable is it across stations, history budgets, and contexts, and what does it cost? | Distributions by station/budget/context, multiple seeds, runtime/memory/update cost. |
-
-The defense follows context → difficulty → hypothesis → comparison → evidence → limitations. If confidence provides no benefit or overhead is excessive, narrow claims accordingly. Good results do not prove novelty. The executed findings are now recorded in the [report](../report/README.md); they do not establish consistent Adaptive superiority.
-
-## 5. Implementation status
-
-| Scope | Status | Reference |
+| Practice | Used by | Here |
 |---|---|---|
-| Research method and flow | Design follows Report 1; effectiveness/novelty unproven | [Report 1](../adaptive_retention_report_1.pdf), WHY/HOW/PROVE above |
-| Raw sources and local file verification | Catalog and verification tool implemented; fixture-based tests | [Data sources](../data/README.md), [source tool](../tools/sources.py), [tests](../tests/test_sources.py) |
-| Raw acquisition | Both required archives downloaded and verified locally; provider files extracted | [Acquisition report](reports/data-acquisition.md); data remains outside Git |
-| UrbanEV hourly processing / QC | Implemented; full-station technical evidence and integrated reproduction, with provisional time/arrival semantics retained | [Hourly handoff](reports/urbanev-hourly.md), [contract](data/HOURLY_CONTRACT.md) |
-| CHARGED audit / model inputs | Six-city audit/adapter and v2 input pipeline implemented; bounded use, coverage and source-only strata retained | [Integrated verification](reports/data-integration.md), [input policy](data/INPUT_ACCEPTANCE.md), [shared downloads](data/DATA_DOWNLOADS.md) |
-| Model/loss, runner/controller, baselines, experiments | Integrated; primary bounded Final and separate supporting/member evidence available | [Integration handoff](reports/dev-integration-final-20261102.md), [Final handoff](reports/issue23-final-complete-handoff-20261029.md), [release scope](../RELEASE_SCOPE.md) |
-| Reproduction / strict online / external independence | Integrated reproduction checks recorded; strict-online causality and physical-location independence remain unverified | [Integration scope and limits](reports/data-integration.md); no claim that CI resolves upstream/time/overlap limitations |
+| All methods scored on the same test set | M4 competition (Makridakis et al., IJF 2020); GIFT-Eval (Aksu et al. 2024) | One experiment, same cells for every row |
+| Errors relative to a naive forecast, aggregated with a geometric mean | M4 (relative to Naive2); GIFT-Eval (seasonal naive, geometric mean) | Eqs. (14)–(15). The denominator is out-of-sample naive MAE (Davydenko & Fildes 2013), because 1–56 days are too short for in-sample MASE |
+| Strong simple baselines, no leakage, statistical testing | Hewamalage, Ackermann & Bergmeir, DMKD 2023 | Naive rows, the $T_0$ boundary, Wilcoxon and Holm |
+| Wilcoxon test across units | Demšar, JMLR 2006 | Eq. (18) |
+| Tuning kept separate from the test data | Cawley & Talbot, JMLR 2010 | Dev for every choice, final run once |
+| Pretraining data checked against test data | Chronos-2 paper (2025) | No EV data in the Chronos-2 pretraining list |
 
-Foundation handoff: [FOUNDATION_REPORT](FOUNDATION_REPORT.md). Its local results belong to the foundation implementation snapshot; check each PR's corresponding CI run separately.
+There are two differences from those benchmarks. The naive denominator is out-of-sample, for the reason given in the table. The contrasts are declared before the final run.
 
-## 6. Executed protocol and remaining verification limits
+---
 
-- **Literature:** systematic novelty checking and boundaries with adaptive regularization, online selection, and related methods. Do not infer paper limitations from the team's comparison table.
-- **Model/development:** executed settings and selections are versioned in `configs/issue23/` and the original Final lock. They are not proven optimal; do not retune them using Final outcomes. New method changes need a separate experiment.
-- **Runner/evaluation:** implemented contracts and offline checks cover forecast-before-label storage, availability, boundary ordering and state handling. Actual findings belong to the frozen execution; incomplete end-to-end cost accounting and unverified external artifacts remain limits in the release scope.
-- **Data claims:** insufficient evidence about timestamps/bin/timezone/DST, actual label arrival, upstream masks, and Shenzhen overlap. CHARGED is not currently established as independent external validation of UrbanEV.
-- **Reproduction:** acquire the catalog's raw archives and verify checksums; build new processing/inputs with reports. Record source identities, config, runtime, code version, and run IDs.
+## 2. Research gap (checked against the literature on 2–3 Dec 2026)
 
-## 7. Keep documentation consistent
+**Established**
+- In one study, transfer from residential to commercial EV stations beat training from scratch from roughly 24–60 h of target data onward. The same study compared discrete freezing strategies (Banda et al., ICCS 2021, read in full).
+- Transfer helps data-poor stations (Narayana Gowda et al.; Ali et al. 2024; Zafar et al. 2025; MIK-TST 2025).
+- STDeepSeek (IEEE TSG 2026) proposes a pretrained-LLM model with LoRA/OFT and proximally regularised online updates. It targets data scarcity at newly built stations, using 124 Shenzhen stations. Only the abstract was read.
+- TimesFM has been fine-tuned for EV charging load (Bao et al. 2026, abstract only, no cold-start setting).
+- A preprint reports that zero-shot Chronos-2 beats trained deep models on UrbanEV at 3–12 h horizons (Yanes-Pulido & Rodrigues 2026). Its baseline numbers differ from the UrbanEV paper.
+- Transfer can hurt when source and target differ, which is called negative transfer (Rosenstein et al. 2005; Wang et al., CVPR 2019).
 
-| Location | Responsibility |
+**Missing, to our knowledge**
+
+The EV studies found either propose one model with one retention setting or compare a few freezing strategies. They report averages over a few target stations. None of them, in one station-level, day-ahead protocol with seasonal naive and zero-shot Chronos-2 as baselines, does any of the following:
+1. compare transfer against those baselines as target history grows from days to weeks,
+2. map how strongly fine-tuning should stay near the source as a function of target history,
+3. analyse which stations gain or lose from transfer, and whether that can be predicted at deployment.
+
+The two papers named in an earlier team review could not be found. This was a targeted search, not a systematic review.
+
+---
+
+## 3. Title and research questions
+
+**Title (kept):** Adaptive Transfer Learning for Cold-Start Electric Vehicle Charging Demand Forecasting. "Adaptive" means that λ changes with the amount of target data accumulated (row M9).
+
+**Proposed title if a change is allowed:** How Much Source Knowledge to Retain? Transfer Learning for Forecasting New EV Charging Stations.
+
+| RQ | Question | Rows used |
+|---|---|---|
+| RQ1 | With $k$ days, which approach forecasts the next 24 h best? | M1, M2, M3, M5, M7, M11 |
+| RQ2 | How strongly should transfer stay near the source, and should λ change as data accumulate? Does λ*(k) learned on one dataset work on the other? | M5, M7, M8, M8′, M9, M10 |
+| RQ3 | Which stations gain or lose from transfer and retention, and is it predictable from the first $k$ days? | M3, M7, M8 per station |
+
+The three questions run in order: should we transfer (RQ1), then how much to keep (RQ2), then for which stations (RQ3). No row is required to win. "Do not transfer" and "do not adapt" are valid answers.
+
+---
+
+## 4. Data and protocol
+
+| Item | UrbanEV | CHARGED |
+|---|---|---|
+| Span | 2022-09-01 to 2023-02-28 | 2023-04-01 to 2023-09-30 |
+| Cut date $T_0$ (dataset midpoint) | 2022-12-01 | 2023-07-01 |
+| Evaluation after $T_0$ | 90 days | 92 days |
+
+- **Split.** Hashed station ID with a new salt, within each city: about 60% source, 20% dev, 20% final. Stations from the old Final run go to source, never to final.
+- **Time boundary.** Source pretraining uses only data before $T_0$. Target stations get $k \in \{1,2,4,7,14,28,56\}$ days just before $T_0$.
+- **Exclusions.** Exact duplicate series are removed because they leak across splits. Stations whose lag-24 h naive MAE is zero on the evaluation window are removed because relative MAE is undefined there. Counts are reported.
+- **Missing values.** Kept as missing with a mask, never zero-filled.
+- **Datasets kept separate.** Models never transfer between UrbanEV and CHARGED. Only learned rules are carried across, in the M8′ and RQ3 cross-checks. CHARGED-SZH is not treated as external data for UrbanEV.
+- **Small cities.** JHB and SPO have about 6–7 final stations each. CHARGED is tested pooled across cities, and per-city results are descriptive only.
+- **Prequential daily loop** (Dawid 1984; Gama et al. 2013). The forecast for day $d$ is issued at the end of day $d-1$. Then the labels arrive, the forecast is scored and the model is updated. Small models update daily. Zero-shot Chronos-2 uses all labels available so far as context.
+
+---
+
+## 5. Methods: 10 rows of one experiment
+
+| ID | Row | RQ |
+|---|---|---|
+| M1 | Seasonal naive, lag 24 h (also the metric denominator) | 1 |
+| M2 | Seasonal naive, lag 168 h (lag 24 h before day 7) | 1 |
+| M3 | Target-only small model, random init (not applicable at $k=1$) | 1, 3 |
+| M5 | Transfer, frozen source model | 1, 2 |
+| M7 | Transfer, free fine-tuning ($\lambda=0$) | 1, 2, 3 |
+| M8 | Transfer, L2-SP with $\lambda^*(k)$ chosen on the same dataset's dev | 2, 3 |
+| M8′ | Transfer, L2-SP with $\lambda^*(k)$ taken from the other dataset, not re-tuned | 2 |
+| M9 | Transfer, L2-SP with λ scheduled by accumulated days (adaptive) | 2 |
+| M10 | Oracle λ per $k$ on final (declared reference ceiling, not a method) | 2 |
+| M11 | Chronos-2 zero-shot median | 1 |
+
+**Comparability rules**
+1. Within each $k$, every row is scored on the same (station, day, hour) cells.
+2. At $T_0$, every row sees only the $k$ days of target history plus calendar inputs. After $T_0$, every row sees the same accumulated labels. Transfer rows also see source stations before $T_0$.
+3. The metric is relative MAE against each station's own naive.
+4. Every row gets the same tuning budget, on dev only.
+5. Contrasts and tests are frozen before final, and final runs once.
+
+---
+
+<details>
+<summary><b>6. Formulas (23 equations, with sources)</b></summary>
+
+Tags: **[Ref]** cited source · **[Data]** follows from the data or task · **[Conv]** convention · **[Ours]** declared design choice.
+
+**Data and model**
+- (1) Hourly aggregation (UrbanEV) [Data]:
+$$y_{s,t}=\sum_{j=1}^{12}x_{s,t,j}\ \text{only if all 12 values are valid, otherwise missing;}\quad m_{s,t}=\mathbb 1[y_{s,t}\text{ valid}]$$
+- (2) Mean absolute scaling [Ref: Chronos, Ansari et al. 2024; zero fallback checked in source code]:
+$$c_s=\frac1{|V_s|}\sum_{t\in V_s}|y_{s,t}|,\quad c_s\leftarrow1\text{ if }c_s=0,\quad \tilde y=\frac{y}{c_s}$$
+- (3) Inputs [Ref: Hong & Fan 2016 for the calendar; Ours: 24 h window]:
+$$\mathbf x_{s,d}=[\tilde y_{s,d-1,0:23};m_{s,d-1,0:23}],\quad \mathbf z_d=[\mathrm{onehot}_{24}(h);\mathrm{onehot}_7(\mathrm{dow});\mathrm{hol}]$$
+- (4) Backbone: GRU (Cho et al. 2014), LSTM (Hochreiter & Schmidhuber 1997) or DLinear (Zeng et al. 2023), chosen on dev. GRU and LSTM are comparable in the literature (Chung et al. 2014; Jozefowicz et al. 2015).
+- (5) Multi-output head [Ref: Ben Taieb et al. 2012; Ours: two-layer MLP, clip at 0]:
+$$\hat{\tilde{\mathbf y}}=W_2\mathrm{ReLU}(W_1[\mathbf h_{24};\mathbf z_d]+\mathbf b_1)+\mathbf b_2\in\mathbb R^{24},\quad \hat y=\max(0,c_s\hat{\tilde y})$$
+- (6) Naive [Ref: Hyndman & Koehler 2006]:
+$$\hat y^{M1}_{d,h}=y_{d-1,h},\qquad \hat y^{M2}_{d,h}=y_{d-7,h}\ \text{(lag 24 h before day 7)}$$
+- Zero-shot M11: the median of the Chronos-2 forecast distribution, because the median minimises expected absolute error.
+
+**Training**
+- (7) Fine-tuning with L2-SP [Ref: Li, Grandvalet & Davoine 2018]. Source pretraining uses the same L1 term without the penalty, with Adam (Kingma & Ba 2015):
+$$\mathcal L(\theta)=\frac1{|C_T|}\sum|\hat{\tilde y}(\theta)-\tilde y|+\lambda\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2,\qquad \lambda=0\text{ free},\ \lambda\to\infty\text{ frozen}$$
+- (8) Gradient. $|x|$ has no derivative at 0, so a subgradient is used there. PyTorch takes 0. With continuous predictions an exact tie is practically never hit, and everywhere else the L1 gradient is ±1. The L2-SP term is differentiable everywhere:
+$$\frac{\partial\mathcal L}{\partial\theta}=\frac1{|C_T|}\sum\operatorname{sign}(\hat{\tilde y}-\tilde y)\frac{\partial\hat{\tilde y}}{\partial\theta}+2\lambda(\theta-\theta_{\mathrm{src}})$$
+- Number of target training pairs [Data; follows from the 24 h window and 1 h stride, both Ours]: $P(k)=24(k-2)+1$ for $k\ge2$, and $P(1)=0$.
+
+**Choosing λ (dev only, per backbone and per $k$)**
+- (9) Bracketing [Ref: Press et al. 2007, §10.1]:
+$$j_{lo}=\max\{j:\mathrm{CI}_{95}(\Delta_{10^j,M7})\ni0\},\quad j_{hi}=\min\{j:\mathrm{CI}_{95}(\Delta_{10^j,M5})\ni0\}$$
+- (10) Log grid [Ref: Bergstra & Bengio 2012; 4 points per decade is a compute budget]: $\Lambda=\{10^{j_{lo}+i/4}\}$
+- (11) One-standard-error rule [Ref: Hastie, Tibshirani & Friedman 2009, §7.10]:
+$$\lambda^*=\max\{\lambda\in\Lambda:\bar E(\lambda)\le\bar E_{\min}+\mathrm{SE}\}$$
+- (12) M9 schedule [Ours; motivation from Bishop 2006, ch. 3: a prior's influence shrinks as data grow]:
+$$\log\lambda(n)=\mathrm{interp}\big(\log n;\{\log k_i,\log\lambda^*(k_i)\}\big),\quad n=k+\tau,\quad \lambda(n)=\lambda^*(56)\text{ for }n>56$$
+- (13) Retention distance, used to check that the λ grid spans frozen to free [Ours; cf. Nagarajan & Kolter 2019]:
+$$r=\frac{\lVert\theta-\theta_{\mathrm{src}}\rVert}{\lVert\theta_{\mathrm{src}}\rVert}$$
+- Other settings (learning rate, epochs, size) use TPE (Bergstra et al. 2011) via Optuna (Akiba et al. 2019), with an equal budget per row.
+
+**Evaluation and tests**
+- Station MAE in kWh is computed over valid evaluation cells and averaged over seeds.
+- (14) Relative MAE [Ref: Davydenko & Fildes 2013; scaled-error idea from Hyndman & Koehler 2006]:
+$$\mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{M1,s}}$$
+- (15) Geometric-mean aggregation [Ref: Davydenko & Fildes 2013]:
+$$\mathrm{Rel}_m=\exp\Big(\frac1S\sum_s\log\mathrm{rel}_{m,s}\Big)$$
+- (16) Hodges–Lehmann effect [Ref: Hollander, Wolfe & Chicken, ch. 3]:
+$$\ell_s=\log\frac{\mathrm{MAE}_{A,s}}{\mathrm{MAE}_{B,s}},\quad \hat\Delta=\mathrm{median}\{(\ell_i+\ell_j)/2\}_{i\le j},\ \text{reported as }100(e^{\hat\Delta}-1)\%$$
+- (17) Distribution-free 95% CI from the Wilcoxon distribution. No resampling constant is needed:
+$$[w_{(C_\alpha)},\,w_{(N+1-C_\alpha)}],\quad N=S(S+1)/2$$
+- (18) Wilcoxon signed-rank test [Ref: Wilcoxon 1945; Demšar 2006].
+- (19) Holm adjustment within each RQ, $\alpha=0.05$ [Ref: Holm 1979; Conv: Fisher 1925].
+- (20) Minimum detectable effect [Ref: Cohen 1988, power 0.80]:
+$$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\sigma_\ell/\sqrt S$$
+
+**RQ3: per-station analysis**
+- (21) Per-station gains ($\ell<0$ means a gain):
+$$\ell^{\mathrm{TL}}_s=\log\frac{\mathrm{MAE}_{M7,s}}{\mathrm{MAE}_{M3,s}},\qquad \ell^{\mathrm{RT}}_s=\log\frac{\mathrm{MAE}_{M8,s}}{\mathrm{MAE}_{M7,s}}$$
+- (22) Station features, computed only from the first $k$ days so they are usable at deployment [Ours]. Here $\bar{\mathbf p}$ is the mean 24-hour daily profile:
+$$\mu_s=\overline{y_s},\quad \mathrm{CV}_s=\sigma_s/\mu_s,\quad z_s=\text{share of zero hours},\quad \rho_s=\mathrm{corr}(\bar{\mathbf p}_s,\bar{\mathbf p}_{\mathrm{src}})$$
+- (23) Association and groups [Ref: Spearman rank correlation; Holm 1979; Wilcoxon 1945]. Use Spearman $\rho(\text{feature},\ell_s)$ with Holm across features, then compare gains across tertile groups with Wilcoxon. A feature that is significant on one dataset's dev must show the same sign on the other dataset's final.
+
+</details>
+
+---
+
+<details>
+<summary><b>7. Register of numbers without a direct reference</b></summary>
+
+| Kind | Item | Reason or check |
+|---|---|---|
+| Data facts | 12, 24, 7, 168 | Units of time |
+| Design choice [Ours] | 24 h input window, 1 h stride, two-layer MLP head, clip at 0, M2 fallback | One source model serves every $k\ge2$; few target pairs; energy cannot be negative |
+| Design choice, literature-anchored | $k$ grid {1, 2, 4, 7, 14, 28, 56} | Dense at the start and sparser later, the way Banda et al. 2021 sampled target data (12–120 h, then 1200 and 6961 h). Banda saw transfer win from 24–60 h, so 1, 2 and 4 days are needed. Covers 10/20 days (Narayana Gowda et al., from a snippet only, to verify), 2 weeks (Ali et al. 2024) and 7/14/28 (Report 1). Log-spaced (Viering & Loog 2022), whole weeks from 7 days. 56 is the largest value that fits before $T_0$. The k = 1 replay also shows error as days accumulate under online updating, which differs from starting with that many days |
+| Design choice [Ours] | $T_0$ at the dataset midpoint | Equal halves for pretraining and evaluation |
+| Design choice [Ours] | M9 interpolation, retention distance $r$, RQ3 features | No new constants. Features use only pre-$T_0$ data |
+| Compute budget | 5 seeds, 4 λ points per decade, TPE trial count, dev search subset | Declared, as the NeurIPS checklist asks. A sensitivity check on dev (for example 3 vs 5 seeds, 4 vs 8 points per decade) will be reported. Any change in conclusions is reported as a limitation |
+| Convention | 95% level, 80% power | Fisher 1925; Cohen 1988 |
+| Removed | Every old unsourced constant from Section 1 | — |
+
+</details>
+
+---
+
+## 8. Declared contrasts, frozen before final
+
+Each contrast is computed at every $k$ and for each dataset.
+
+- **RQ1:** M7 vs M3 · M7 vs M1 and M2 · M11 vs M1 · M7 vs M11 · M5 vs M7
+- **RQ2:** M8 vs M7 · M8 vs M5 · M9 vs M8 · gap from M8 to M10 · M8′ vs M8 and M8′ vs M7 (cross-dataset) · $\lambda^*(k)$ curve
+- **RQ3:** Spearman of each feature against $\ell^{\mathrm{TL}}$ and $\ell^{\mathrm{RT}}$ · tertile-group comparisons · cross-dataset sign check
+
+Gates check that the experiment can measure what it claims. They never require a method to win.
+- **Gate 1:** M5 and M7 differ on dev, so fine-tuning moves the model.
+- **Gate 2:** λ bracketing reaches both endpoints, checked with $r$.
+
+---
+
+## 9. Outputs
+
+1. Main table: Rel for all 10 rows × $k$ × dataset.
+2. RQ1 figure: error-vs-$k$ curves.
+3. RQ2 figures: error-vs-λ curves per $k$, the $\lambda^*(k)$ curve, M9 vs M8 vs M10, and the M8′ cross-dataset result.
+4. RQ3 figure and table: gain by station feature, plus the "which stations should transfer" rule and its cross-dataset check.
+5. Contrast table: effect in %, 95% CI, Holm-adjusted p, MDE.
+6. Appendix: constants register, sensitivity checks, exclusion counts, compute cost.
+
+---
+
+## 10. Contribution
+
+1. One controlled protocol for new-station day-ahead forecasting from 1 to 56 days of history, with seasonal naive, target-only, transfer and zero-shot Chronos-2 on the same cells and metric. It shows from how many days transfer starts or stops paying off.
+2. A map of how strongly a transferred model should stay near its source as a function of target data, plus a test of the data-adaptive λ schedule (M9).
+3. An analysis of which stations gain or lose from transfer, with a rule that can be computed from the first days at a new station.
+4. A cross-dataset check of these rules (UrbanEV ↔ CHARGED without re-tuning), so the conclusions are not tied to one dataset.
+
+The contribution is empirical, and no new architecture is claimed. M9 is the only new procedure, and it is tested as a hypothesis. Positive and negative outcomes both answer open questions. Conclusions are limited to hourly EV charging data.
+
+**Future work, outside the thesis scope:** retention-regularised fine-tuning of time-series foundation models such as Chronos-2.
+
+---
+
+<details>
+<summary><b>11. Compute plan (rough estimates, to be measured in P2)</b></summary>
+
+GPU time comes from Kaggle (about 30 GPU-h per week for each team member's own account) and Colab.
+
+| Part | Estimate |
 |---|---|
-| [Report 1](../adaptive_retention_report_1.pdf) | Method reference; core changes require a separate decision/review. |
-| **This Master Flow** | Explain stages, link evidence, and record status snapshots; no separate task IDs or schedule. |
-| [Current workflow](WORKFLOW.md) | Issue → branch → checks/report → peer review → dev; main updates need separate authorization. |
-| `docs/reports/`, PRs, and run IDs | Implementation evidence and phase handoffs. |
-| [README](../README.md) | Entry point and links to these sources. |
+| Source pretraining | Hours |
+| Dev search on a fixed random subset of about 100 dev stations | 10–20 GPU-h |
+| Final runs, small models trained in batched parallel across stations | 10–20 GPU-h |
+| Chronos-2 zero-shot (inference only) | Hours |
+| RQ3 analysis | Minutes, no training |
 
-Team members are responsible for research decisions, implementation, validation and documentation. GitHub records changes for peer review. Research decisions require supporting evidence and a reviewed record in the relevant document.
+Total is about 30–50 GPU-h. Each part is saved under its own run ID.
 
-**After completing a stage:** record code/run IDs, checks, and conclusion scope in the PR/report under WORKFLOW; update the matching status row/link in Master Flow in the same PR. Maintain one current plan once agreed. Do not copy entire result tables/logs into this flow. Reviewers must check evidence before assigning Implemented/Verified. Learning progress records who discussed what; it is not technical acceptance.
+If the measured cost is too high, cut in this order, and declare every cut:
+1. 5 seeds → 3.
+2. $k$ → {1, 2, 7, 28, 56}.
+3. A final subset sized by MDE.
 
-After each stage, every member should be able to explain: **What problem does it address? How does it work? What comparison is needed if it is removed? What evidence supports a conclusion?** Answers must match actual understanding, design, and available results.
+</details>
+
+---
+
+## 12. Phases and acceptance criteria
+
+Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
+
+- [ ] **P0 Framework.** Record this framework as a docs PR that replaces `docs/MASTER_RESEARCH_FLOW.md` (#140).
+  - Acceptance: merged after peer review.
+- [ ] **P1 Data.** Re-check the hourly pipeline, holiday calendars, duplicates and the exclusion rule; make the new split; set $T_0$.
+  - Acceptance: exclusion counts recorded, and runs record config, input identity, code version and run ID.
+- [ ] **P2 Foundations.** Naive rows, Chronos-2 zero-shot, a cost benchmark, batched training, backbone choice, TPE.
+  - Acceptance: Gate 1 passes and the cost estimate is re-measured.
+- [ ] **P3–P5 Dev runs.** RQ1 curves, the λ procedure, M9, M8′, and RQ3 features.
+  - Acceptance: Gate 2 passes, and config and analysis plan are frozen.
+- [ ] **P6 Final.** One run.
+  - Acceptance: every declared contrast is reported, including nulls.
+- [ ] **P7 Writing.** Thesis in the order gap, RQ, data, method, results, plus an 8-page paper.
+  - Acceptance: every number traces to a run ID.
+
+**Checks during P1–P2**
+- Does Chronos-2 work with a 24-point context at $k=1$?
+- Are holiday calendars available for China and the six CHARGED cities?
+- Does the Wilcoxon symmetry assumption hold on dev? If not, use a sign test.
+- λ bracketing depends on the dev size; report the dev MDE next to the brackets.
+- Verify the 10/20-day target histories of Narayana Gowda et al. in the full text.
+- Read STDeepSeek and Bao et al. 2026 in full if library access appears.
+- Re-check "seasonal naive beat transfer on AMS and SZH" with the new runs.
+
+---
+
+<details>
+<summary><b>References</b></summary>
+
+- Banda et al. 2021, ICCS, doi:10.1007/978-3-030-77977-1_20
+- Narayana Gowda et al., Energy Systems, doi:10.1007/s12667-024-00682-8
+- Ali et al. 2024, arXiv 2409.11862
+- Zafar, Huang, Sun 2025, Energy and AI 21:100545
+- MIK-TST, arXiv 2505.06657
+- Gu et al. 2026 (STDeepSeek), IEEE TSG, doi:10.1109/TSG.2026.3725028
+- Bao et al. 2026, LNEE 1543, doi:10.1007/978-981-95-6762-1_31
+- Yanes-Pulido & Rodrigues 2026, arXiv 2602.24238
+- Rosenstein, Marx, Kaelbling, Dietterich 2005, To transfer or not to transfer, NIPS Workshop on Inductive Transfer
+- Wang, Dai, Póczos, Carbonell 2019, Characterizing and avoiding negative transfer, CVPR, arXiv 1811.09751
+- Ansari et al. 2024 (Chronos), arXiv 2403.07815
+- Chronos-2, arXiv 2510.15821
+- Li, Grandvalet, Davoine 2018 (L2-SP), ICML, arXiv 1802.01483
+- Cho et al. 2014, arXiv 1406.1078
+- Hochreiter & Schmidhuber 1997
+- Zeng et al. 2023 (DLinear), arXiv 2205.13504
+- Chung et al. 2014, arXiv 1412.3555
+- Jozefowicz et al. 2015, ICML
+- Ben Taieb et al. 2012, ESWA
+- Hong & Fan 2016, IJF
+- Kingma & Ba 2015, arXiv 1412.6980
+- Bergstra et al. 2011 (TPE)
+- Akiba et al. 2019 (Optuna), arXiv 1907.10902
+- Bergstra & Bengio 2012, JMLR
+- Press et al. 2007, Numerical Recipes §10.1
+- Hastie, Tibshirani, Friedman 2009, §7.10
+- Bishop 2006, ch. 3
+- Nagarajan & Kolter 2019, arXiv 1901.01672
+- Viering & Loog 2022, TPAMI
+- Dawid 1984, JRSS A
+- Gama et al. 2013, Machine Learning
+- Hyndman & Koehler 2006, IJF
+- Davydenko & Fildes 2013, IJF
+- Hollander, Wolfe, Chicken, Nonparametric Statistical Methods
+- Wilcoxon 1945
+- Demšar 2006, JMLR
+- Holm 1979
+- Cohen 1988
+- Fisher 1925
+- Bouthillier et al. 2021, MLSys, arXiv 2103.03098
+- Makridakis, Spiliotis, Assimakopoulos 2020, The M4 Competition, IJF 36(1)
+- Aksu et al. 2024, GIFT-Eval, arXiv 2410.10393
+- Hewamalage, Ackermann, Bergmeir 2023, DMKD 37:788–832, doi:10.1007/s10618-022-00894-5
+- Cawley & Talbot 2010, JMLR 11:2079–2107
+- UrbanEV: Li et al. 2025, Scientific Data, doi:10.1038/s41597-025-04874-4
+- CHARGED: Guo et al. 2025, Scientific Data, doi:10.1038/s41597-025-05584-7
+
+</details>
