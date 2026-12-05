@@ -4,6 +4,8 @@ Usage: python -m tools.coldstart_analyze --run <run dir> --data-root <repo with 
 
 Reads station_mae.csv and manifest.json, writes CSV tables and report.md into <run>/analysis/.
 RQ3 station features are recomputed from the same processed data, using only the k prefix days.
+Cities listed in datasets.<d>.lambda_selection_exclude_cities (CHARGED SZH) are reported as their
+own unit, e.g. "charged_szh": the "charged" rows then cover the other cities only.
 """
 
 from __future__ import annotations
@@ -36,6 +38,33 @@ CONTRASTS = {
 }
 FEATURES = ("mean", "cv", "zero_share", "profile_corr")
 SYMMETRY_ALPHA = 0.05  # level of the per-contrast symmetry diagnostic (#139 §12)
+# The two analysis units that answer the RQs; cities excluded from lambda* become extra units.
+PRIMARY = ("urbanev", "charged")
+
+
+def separate_units(cfg: dict) -> dict[tuple[str, str], str]:
+    """(dataset, city) -> analysis unit for cities left out of lambda* (e.g. charged_szh).
+
+    Such a city is reported on its own (scope of 2026-10-17 for CHARGED SZH): it gets its own
+    tables, contrasts and Holm family, never enters the dataset headline, the cross-dataset
+    RQ3 sign check or the RQ3 replication.
+    """
+    return {
+        (dataset, city): f"{dataset}_{city.lower()}"
+        for dataset, spec in cfg["datasets"].items()
+        for city in spec.get("lambda_selection_exclude_cities", [])
+    }
+
+
+def relabel_units(frame: pd.DataFrame, units: dict[tuple[str, str], str]) -> pd.DataFrame:
+    """Move rows of separately reported cities to their own analysis unit ("dataset")."""
+    if not units or frame.empty:
+        return frame
+    city = frame["city"] if "city" in frame else frame["station"].str.split("|").str[1]
+    keys = list(zip(frame["dataset"], city))
+    frame = frame.copy()
+    frame["dataset"] = [units.get(key, key[0]) for key in keys]
+    return frame
 
 
 def holm(pvalues: pd.Series) -> pd.Series:
@@ -147,12 +176,16 @@ def symmetry_summary(con: pd.DataFrame) -> pd.DataFrame:
 
 
 def gates(
-    station: pd.DataFrame, lambdas: list[float] | None, brackets: list[dict] | None = None
+    station: pd.DataFrame,
+    lambdas: list[float] | None,
+    brackets: list[dict] | None = None,
+    separate: set[str] | None = None,
 ) -> pd.DataFrame:
     """G1: M5 and M7 differ. G2 (fixed grid): smallest lambda ~ M7 and largest lambda ~ M5.
 
     With lambdas None (bracket search), G2 is read from the per-seed bracket records: it passes
-    for (dataset, k) only if every seed reached both endpoints.
+    for (dataset, k) only if every seed reached both endpoints. Units in separate (cities left out
+    of lambda*) never chose lambda*, so their G2 is not applicable.
     """
     rows = []
     for dataset in sorted(station.dataset.unique()):
@@ -176,6 +209,8 @@ def gates(
                     row[f"G2_{name}_end_ci_low_pct"] = res["ci_low_pct"]
                     row[f"G2_{name}_end_ci_high_pct"] = res["ci_high_pct"]
                     row[f"G2_{name}_pass"] = res["ci_low_pct"] <= 0 <= res["ci_high_pct"]
+            elif dataset in (separate or set()):
+                row["G2_low_pass"] = row["G2_high_pass"] = None
             else:
                 found = [
                     b for b in brackets or [] if b["dataset"] == dataset and int(b["k"]) == int(k)
@@ -193,7 +228,10 @@ def lambda_curve(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def station_features(manifest: dict, data_root: Path) -> pd.DataFrame:
-    """mu, CV, zero share and profile correlation with the source mean profile, from the k prefix."""
+    """mu, CV, zero share and profile correlation with the source mean profile, from the k prefix.
+
+    With per-city sources the profile is that of the station's own city's source stations.
+    """
     cfg = manifest["config"]
     forced = set(json.loads((ROOT / cfg["forced_source_file"]).read_text())["stations"])
     rows = []
@@ -206,10 +244,15 @@ def station_features(manifest: dict, data_root: Path) -> pd.DataFrame:
             panel, cfg["salt"], forced, read_cohort(cfg, dataset, hashes)
         )
         t0 = panel.t0_index
-        source = panel.values[(reasons == "") & (roles == "source"), :t0]
-        with np.errstate(all="ignore"):
-            src_scaled = source / np.nanmean(np.abs(source), axis=(1, 2), keepdims=True)
-            src_profile = np.nanmean(src_scaled, axis=(0, 1))
+        per_city = cfg.get("pretrain", {}).get("source_scope", "dataset") == "city"
+        groups = panel.cities if per_city else np.full(len(panel.keys), "*")
+        is_source = (reasons == "") & (roles == "source")
+        profiles = {}
+        for group in set(groups.tolist()):
+            source = panel.values[is_source & (groups == group), :t0]
+            with np.errstate(all="ignore"):
+                src_scaled = source / np.nanmean(np.abs(source), axis=(1, 2), keepdims=True)
+                profiles[group] = np.nanmean(src_scaled, axis=(0, 1))
         for k in cfg["k_grid"]:
             prefix = panel.values[:, t0 - k : t0]
             with np.errstate(all="ignore"):
@@ -218,8 +261,8 @@ def station_features(manifest: dict, data_root: Path) -> pd.DataFrame:
                 zero = np.nanmean(np.where(np.isfinite(prefix), prefix == 0, np.nan), axis=(1, 2))
                 profile = np.nanmean(prefix, axis=1)
             for i, key in enumerate(panel.keys):
-                p = profile[i]
-                ok = np.isfinite(p)
+                p, src_profile = profile[i], profiles[groups[i]]
+                ok = np.isfinite(p) & np.isfinite(src_profile)
                 corr = (
                     stats.spearmanr(p[ok], src_profile[ok]).statistic
                     if ok.sum() > 3 and np.nanstd(p) > 0
@@ -280,6 +323,7 @@ def rq3(station: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
     for _, idx in table.groupby(["dataset", "k", "gain"]).groups.items():
         table.loc[idx, "p_holm"] = holm(table.loc[idx, "p"])
     signs = table.pivot_table(index=["k", "gain", "feature"], columns="dataset", values="spearman")
+    signs = signs[[d for d in PRIMARY if d in signs.columns]]
     if signs.shape[1] == 2:
         agree = (np.sign(signs.iloc[:, 0]) == np.sign(signs.iloc[:, 1])).rename(
             "cross_dataset_same_sign"
@@ -300,7 +344,8 @@ def rq3_replication(final: pd.DataFrame, dev: pd.DataFrame, alpha: float = 0.05)
         columns={"dataset": "final_dataset", "spearman": "final_spearman", "p_holm": "final_p_holm"}
     )
     pairs = sig.merge(other, on=keys)
-    pairs = pairs[pairs["dev_dataset"] != pairs["final_dataset"]].copy()
+    primary = pairs["dev_dataset"].isin(PRIMARY) & pairs["final_dataset"].isin(PRIMARY)
+    pairs = pairs[primary & (pairs["dev_dataset"] != pairs["final_dataset"])].copy()
     pairs["replicated"] = np.sign(pairs["dev_spearman"]) == np.sign(pairs["final_spearman"])
     return pairs.reset_index(drop=True)
 
@@ -470,15 +515,16 @@ def main(argv: list[str] | None = None) -> int:
     manifest = merged_manifest(runs)
     out = Path(args.out) if args.out else runs[0] / "analysis"
     out.mkdir(parents=True, exist_ok=True)
-    station = station_table(runs)
+    units = separate_units(manifest["config"])
+    station = relabel_units(station_table(runs), units)
     main_t = main_table(station)
     con = contrasts(station)
     brackets = [r for d in manifest["datasets"].values() for r in d["lambda"]]
     cfg = manifest["config"]
     fixed_grid = None if cfg.get("lambda_search") else cfg["lambda_grid"]
-    gate = gates(station, fixed_grid, brackets)
+    gate = gates(station, fixed_grid, brackets, set(units.values()))
     curve = lambda_curve(main_t)
-    features = station_features(manifest, Path(args.data_root))
+    features = relabel_units(station_features(manifest, Path(args.data_root)), units)
     rq3_table = rq3(station, features)
     for name, table in {
         "main_table": main_t,
