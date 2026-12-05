@@ -1,5 +1,5 @@
 {
-  "description": "Template for the single final run (#139 rule 5, section 8; #141). Fill every TODO from accepted dev results, set locked to true, commit, run tools/coldstart_lock.py lock and commit the lock file before tools/coldstart_e2e.py --role final. Steps: (1) train_from is the tuned-settings file used by the accepted dev-v3 runs; (2) tools/coldstart_lock.py fill-lambda --manifests <all dev-v3 manifests> writes dev_lambda_star; (3) lambda_grid is the declared final grid for M10 and the lambda curve, taken from the dev lambda curves; (4) check against docs/data/COLDSTART_ANALYSIS_PLAN.md. Final scores all final stations; there is no dev_subset.",
+  "description": "Template for the single final run (#139 rule 5, section 8; #141). Fill every TODO from accepted dev results, set locked to true, commit, run tools/coldstart_lock.py lock and commit the lock file before tools/coldstart_e2e.py --role final. Steps: (1) train_from is the tuned-settings file used by the accepted dev-v4 runs; (2) tools/coldstart_lock.py fill-lambda --manifests <all dev-v4 manifests> writes dev_lambda_star; (3) lambda_grid is the declared final grid for M10 and the lambda curve, taken from the dev lambda curves; (4) check against docs/data/COLDSTART_ANALYSIS_PLAN.md. Final scores all final stations; there is no dev_subset.",
   "locked": false,
   "cohort_file": "configs/coldstart/cohort-v1.json",
   "salt": "coldstart-139-v1",
@@ -23,8 +23,8 @@
   "lambda_grid": [
     "TODO: lambda values evaluated on final (M10 candidates, lambda curve)"
   ],
-  "dev_lambda_star": "TODO: written by tools/coldstart_lock.py fill-lambda from dev-v3 manifests",
-  "train_from": "configs/coldstart/tuned-settings-v1.json",
+  "dev_lambda_star": "TODO: written by tools/coldstart_lock.py fill-lambda from dev-v4 manifests",
+  "train_from": "configs/coldstart/tuned-settings-v2.json",
   "train": {
     "window_sampling": "station-seed-k-v1",
     "hidden": 64,
@@ -37,7 +37,7 @@
     "amp": true
   },
   "pretrain": {
-    "steps": 3000,
+    "source_scope": "city",
     "batch": 2048
   },
   "chronos": {
@@ -58,6 +58,9 @@
         "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
         "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
         "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ],
+      "lambda_selection_exclude_cities": [
+        "SZH"
       ]
     }
   }

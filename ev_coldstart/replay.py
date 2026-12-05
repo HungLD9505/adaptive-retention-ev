@@ -7,6 +7,7 @@ on exactly that, then forecasts day tau. Day tau's labels are only used from day
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass
 
@@ -28,6 +29,9 @@ HOURS = 24
 WINDOW = 2 * HOURS
 LEGACY_WINDOW_SAMPLING = "chunk-v1"
 WINDOW_SAMPLING = "station-seed-k-v1"
+# "dataset": one source model on all source stations (CHARGED pools its cities; dev-v1..v3).
+# "city": one source model per city, so targets transfer from same-city stations (#139 RQ1).
+SOURCE_SCOPES = ("dataset", "city")
 LOGGER = logging.getLogger(__name__)
 
 
@@ -139,6 +143,77 @@ def pretrain_source(
     return {k: v.detach() for k, v in params.items()}, losses
 
 
+def source_groups(cities: np.ndarray, scope: str) -> np.ndarray:
+    """Source group of each station: its city, or one group "*" for the whole dataset."""
+    if scope == "city":
+        return np.asarray(cities, dtype=str)
+    if scope == "dataset":
+        return np.full(len(cities), "*")
+    raise ValueError(f"unknown source scope {scope!r}; expected one of {SOURCE_SCOPES}")
+
+
+def pretrain_steps(stations: int, length: int, epochs: float, batch: int) -> int:
+    """Steps for `epochs` passes over the pre-T0 training windows of one source group."""
+    windows = stations * max(length - WINDOW + 1, 0)
+    return max(1, math.ceil(epochs * windows / batch))
+
+
+def check_pretrain(pretrain: dict) -> None:
+    """A per-city source needs its length in epochs; a fixed step count ignores pool size."""
+    scope = pretrain.get("source_scope", "dataset")
+    if scope not in SOURCE_SCOPES:
+        raise ValueError(f"unknown source scope {scope!r}; expected one of {SOURCE_SCOPES}")
+    if ("steps" in pretrain) == ("epochs" in pretrain):
+        raise ValueError("pretrain needs exactly one of 'steps' and 'epochs'")
+    if scope == "city" and "steps" in pretrain:
+        raise ValueError("a per-city source sets its length in 'epochs', not a fixed 'steps'")
+
+
+def pretrain_sources(
+    series: np.ndarray,
+    calendar: np.ndarray,
+    groups: np.ndarray,
+    settings: TrainSettings,
+    pretrain: dict,
+    seed: int,
+    device: str,
+) -> tuple[Params, list[str], dict[str, dict]]:
+    """Pretrain one source model per group and stack them on the station axis.
+
+    Returns the stacked parameters [G, ...], the group names in stack order and a log with each
+    group's station count, steps and losses. Each group trains only on its own pre-T0 stations.
+    """
+    check_pretrain(pretrain)
+    names = sorted(set(groups.tolist()))
+    stacked: list[Params] = []
+    log: dict[str, dict] = {}
+    for name in names:
+        rows = groups == name
+        stations, length = int(rows.sum()), series.shape[1]
+        if "steps" in pretrain:
+            steps = pretrain["steps"]
+        else:
+            steps = pretrain_steps(stations, length, pretrain["epochs"], pretrain["batch"])
+        params, losses = pretrain_source(
+            series[rows], calendar[rows], settings, steps, pretrain["batch"], seed, device
+        )
+        stacked.append(params)
+        log[name] = {"stations": stations, "steps": int(steps), "loss": losses}
+    params = {key: torch.cat([p[key] for p in stacked]) for key in stacked[0]}
+    return params, names, log
+
+
+def source_rows(groups: np.ndarray, names: list[str]) -> np.ndarray:
+    """Index into the stacked sources for each target station ("*" maps every station to 0)."""
+    if names == ["*"]:
+        return np.zeros(len(groups), dtype=np.int64)
+    position = {name: i for i, name in enumerate(names)}
+    missing = sorted(set(groups.tolist()) - set(position))
+    if missing:
+        raise ValueError(f"no source model for target groups {missing}")
+    return np.array([position[g] for g in groups], dtype=np.int64)
+
+
 def _amp_on(settings: TrainSettings, device: str) -> bool:
     return settings.amp and str(device).startswith("cuda")
 
@@ -204,13 +279,26 @@ def replay_neural(
     seed: int,
     device: str,
     distances: dict[str, np.ndarray] | None = None,
+    source_index: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """Replay every variant on S stations. series [S, (k+E)*24] scaled from T0-k; returns kWh [S, E, 24].
 
     If a dict is passed as distances, it receives each variant's per-station retention distance
     r (#139 eq. 13) of the final parameters against the source model.
+
+    source holds one model ([1, ...]) shared by every station, or G stacked models with
+    source_index[s] naming the model of station s; that model is both its start and its L2-SP
+    anchor, so a station only ever transfers from its own source group.
     """
     s = series.shape[0]
+    groups = next(iter(source.values())).shape[0]
+    if source_index is None and groups != 1:
+        raise ValueError(f"{groups} stacked source models need a source_index per station")
+    if source_index is not None and (
+        len(source_index) != s or source_index.min() < 0 or source_index.max() >= groups
+    ):
+        raise ValueError("source_index must give a valid source model for every station")
+    index = None if source_index is None else torch.as_tensor(source_index, device=device)
     jobs = [(v, i) for i in range(s) for v in variants]
     out = {v.name: np.zeros((s, eval_days, HOURS), dtype=np.float32) for v in variants}
     if distances is not None:
@@ -227,7 +315,10 @@ def replay_neural(
         random_init = init_params(
             len(chunk), settings.hidden, settings.head, generator, device, settings.backbone
         )
-        from_source = broadcast(source, len(chunk))
+        if index is None:
+            from_source = broadcast(source, len(chunk))
+        else:
+            from_source = {name: value[index[rows]].clone() for name, value in source.items()}
         is_random = torch.tensor([v.init == "random" for v, _ in chunk], device=device)
         params = {}
         for name in from_source:

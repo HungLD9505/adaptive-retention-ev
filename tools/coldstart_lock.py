@@ -239,7 +239,8 @@ def fill_dev_lambda(config: Path, manifests: list[Path]) -> dict:
 
 
 def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
-    """Accept λ only from the matched-window dev runs with complete 0–2 seed coverage."""
+    """Accept λ only from matched-window dev runs with complete 0–2 seed coverage whose source
+    scope (one model per dataset or per city) is the one the Final config declares."""
     from ev_coldstart.replay import WINDOW_SAMPLING
 
     expected = {(d, s, k) for d in cfg["datasets"] for s in (0, 1, 2) for k in cfg["k_grid"]}
@@ -254,6 +255,13 @@ def verify_dev_sources(cfg: dict, paths: list[Path]) -> None:
             or m.get("window_sampling") != WINDOW_SAMPLING
         ):
             raise LockError(f"{path}: expected a matched-window dev manifest")
+        scope = cfg.get("pretrain", {}).get("source_scope", "dataset")
+        dev_scopes = {
+            info.get("settings", {}).get("pretrain", {}).get("source_scope", "dataset")
+            for info in m["datasets"].values()
+        }
+        if dev_scopes != {scope}:
+            raise LockError(f"{path}: dev source scope {sorted(dev_scopes)} is not {scope!r}")
         if m.get("code_version", {}).get("dirty") is not False or not m.get("config_sha256"):
             raise LockError(f"{path}: expected committed dev code and a config hash")
         config_sha = config_sha or m["config_sha256"]

@@ -1,0 +1,82 @@
+{
+  "description": "TPE tuning v2 (#139 rule 4, #141): same stations, budget and search as tune-dev-v1, with one source model per city (#139 RQ1, same-city transfer) and the pretraining length searched as epochs over each city's pre-T0 source windows. The epochs choices 1, 2, 4, 8 bracket the lengths implied by the v1 fixed 3000 steps x batch 2048 (about 2.1 epochs on the pooled CHARGED source and 3.0 on UrbanEV) [Search]. Pretraining is cached per (hidden, head, epochs).",
+  "salt": "coldstart-139-v1",
+  "forced_source_file": "configs/coldstart/old-final-stations.json",
+  "dev_subset": 100,
+  "tune": {
+    "subset": 50,
+    "k_list": [
+      2,
+      7,
+      28
+    ]
+  },
+  "search": {
+    "lr": {
+      "log": [
+        0.0001,
+        0.01
+      ]
+    },
+    "hidden": {
+      "choices": [
+        32,
+        64,
+        128
+      ]
+    },
+    "initial_steps": {
+      "choices": [
+        50,
+        100,
+        200
+      ]
+    },
+    "daily_steps": {
+      "choices": [
+        5,
+        10,
+        20
+      ]
+    },
+    "pretrain.epochs": {
+      "choices": [
+        1,
+        2,
+        4,
+        8
+      ]
+    }
+  },
+  "train": {
+    "hidden": 64,
+    "head": 64,
+    "lr": 0.001,
+    "batch_windows": 128,
+    "initial_steps": 100,
+    "daily_steps": 10,
+    "chunk_size": 400,
+    "amp": true
+  },
+  "pretrain": {
+    "source_scope": "city",
+    "batch": 2048
+  },
+  "datasets": {
+    "urbanev": {
+      "files": [
+        "data/processed/urbanev/issue16-start-v1-20261017/hourly.csv"
+      ]
+    },
+    "charged": {
+      "files": [
+        "data/processed/charged/issue17-hourly-v1-20261017/AMS/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/JHB/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/LOA/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ]
+    }
+  }
+}
