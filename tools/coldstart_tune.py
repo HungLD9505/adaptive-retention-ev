@@ -7,6 +7,8 @@ The tuning stations are dev stations outside the coldstart_e2e evaluation subset
 salted hash, so tuning and evaluation never share a station. The objective is the mean
 per-station log(MAE / MAE_M1) over the configured k list (lower is better). Each row must get
 the same --trials budget (#139 rule 4); the caller ensures this and the manifest records it.
+Search keys are TrainSettings fields, or "pretrain.<key>" (for example pretrain.epochs) to
+search the source pretraining as well; pretraining is cached per (hidden, head, pretrain keys).
 Writes a new run directory (never overwrites) with manifest.json and trials.csv.
 """
 
@@ -29,6 +31,7 @@ from ev_coldstart import data as D
 from ev_coldstart import evaluate as E
 from ev_coldstart import replay as R
 from tools import coldstart_e2e as C
+from tools.coldstart_inputs import split_params
 
 LOGGER = logging.getLogger("coldstart.tune")
 ROOT = C.ROOT
@@ -93,7 +96,8 @@ def run_study(cfg: dict, args: argparse.Namespace) -> dict:
     calendars = C.city_calendars(panel, days).reshape(len(panel.keys), days * D.HOURS, -1)
     flat = panel.values.reshape(len(panel.keys), -1)
     base = R.TrainSettings(**cfg["train"])
-    unknown = set(cfg["search"]) - {f.name for f in dataclasses.fields(R.TrainSettings)}
+    train_keys, _ = split_params(dict.fromkeys(cfg["search"]))
+    unknown = set(train_keys) - {f.name for f in dataclasses.fields(R.TrainSettings)}
     if unknown:
         raise ValueError(f"search keys are not TrainSettings fields: {sorted(unknown)}")
 
@@ -102,42 +106,45 @@ def run_study(cfg: dict, args: argparse.Namespace) -> dict:
     mask = E.scoring_mask(tn.values, t0, eval_days)
     naive = {k: R.replay_naive(tn.values, t0, k, eval_days)["M1"] for k in ks}
     m1 = {k: E.station_mae(naive[k], tn.values, mask, t0) for k in ks}
-    pretrain_cache: dict[tuple[int, int], R.Params] = {}
+    pretrain_cache: dict[tuple, tuple[R.Params, np.ndarray | None]] = {}
     pretrain_log: dict[str, dict] = {}
 
-    def source_for(settings: R.TrainSettings):
-        key = (settings.hidden, settings.head)
+    def source_for(settings: R.TrainSettings, overrides: dict):
+        key = (settings.hidden, settings.head, *sorted(overrides.items()))
         if variant.init != "source":  # M3 never reads these weights (lambda 0); shapes only
             generator = torch.Generator().manual_seed(args.seed)
-            return init_params(
-                1, settings.hidden, settings.head, generator, args.device, settings.backbone
+            return (
+                init_params(
+                    1, settings.hidden, settings.head, generator, args.device, settings.backbone
+                ),
+                None,
             ), False
         if key in pretrain_cache:
             return pretrain_cache[key], True
-        # Pretraining keeps the base lr so the cache key is only (hidden, head).
+        # Pretraining keeps the base lr, so the cache key is (hidden, head, pretrain keys).
         pre = dataclasses.replace(base, hidden=settings.hidden, head=settings.head)
+        pretrain = {**cfg["pretrain"], **overrides}
+        scope = pretrain.get("source_scope", "dataset")
         series, cal = C.source_inputs(flat, calendars, source_mask, t0)
+        groups = R.source_groups(panel.cities[source_mask], scope)
         started = time.time()
-        params, losses = R.pretrain_source(
-            series,
-            cal,
-            pre,
-            cfg["pretrain"]["steps"],
-            cfg["pretrain"]["batch"],
-            args.seed,
-            args.device,
+        params, names, log = R.pretrain_sources(
+            series, cal, groups, pre, pretrain, args.seed, args.device
         )
-        pretrain_cache[key] = params
-        pretrain_log[f"{key[0]}x{key[1]}"] = {
+        index = R.source_rows(R.source_groups(tn.cities, scope), names)
+        pretrain_cache[key] = (params, index)
+        pretrain_log["x".join(str(part) for part in key)] = {
             "lr": pre.lr,
+            "pretrain": pretrain,
             "seconds": round(time.time() - started, 1),
-            "loss": losses,
+            "groups": log,
         }
-        return params, False
+        return pretrain_cache[key], False
 
     def objective(trial) -> float:
-        settings = dataclasses.replace(base, **suggest(trial, cfg["search"]))
-        source, cached = source_for(settings)
+        train, overrides = split_params(suggest(trial, cfg["search"]))
+        settings = dataclasses.replace(base, **train)
+        (source, source_index), cached = source_for(settings, overrides)
         trial.set_user_attr("pretrain_cached", cached)
         per_k = []
         for k in ks:
@@ -153,6 +160,7 @@ def run_study(cfg: dict, args: argparse.Namespace) -> dict:
                 settings,
                 args.seed,
                 args.device,
+                source_index=source_index,
             )
             mae = E.station_mae(preds[variant.name], tn.values, mask, t0)
             per_k.append(float(np.mean(np.log(mae / m1[k]))))
@@ -170,7 +178,7 @@ def run_study(cfg: dict, args: argparse.Namespace) -> dict:
         "k_list": ks,
         "tuning_stations": list(tn.keys),
         "eval_subset_size": int(eval_mask.sum()),
-        "pretrain": {"cache_key": ["hidden", "head"], "entries": pretrain_log},
+        "pretrain": {"cache_key": ["hidden", "head", "pretrain keys"], "entries": pretrain_log},
     }
 
 

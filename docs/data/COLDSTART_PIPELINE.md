@@ -5,9 +5,17 @@ Implementation of the unified framework in
 [#141](https://github.com/HungLD9505/adaptive-retention-ev/issues/141). One experiment: every
 method row is scored on the same dev stations, days and hours.
 
-The current implementation trains a single source checkpoint on all source stations of each
-dataset. For CHARGED this pools source stations across cities. The frozen cohort contains station
-IDs, roles or exclusions, and input hashes. The Final runner and its analysis read this assignment
+Source models follow `pretrain.source_scope`. With `"city"` (tune-dev-v2, e2e-dev-v4 and the
+Final template), each city trains its own source model on its pre-T0 source stations, and every
+target starts from and is anchored (L2-SP) to its own city's model, so transfer is from same-city
+stations as #139 RQ1 states. The pretraining length is `pretrain.epochs` passes over that city's
+training windows: steps = ceil(epochs x stations x (pre-T0 hours - 47) / batch). This keeps the
+data exposure equal across cities with 23 to 949 source stations. The default `"dataset"` scope
+(e2e-dev-v1..v3 and tune-dev-v1) trains one model on all source stations for a fixed
+`pretrain.steps`. For CHARGED that pooled the six cities, so the dev-v3 CHARGED transfer rows
+do not answer RQ1 and are kept only as archived evidence. UrbanEV has one city, Shenzhen, so the
+scope changes only its pretraining length. The frozen cohort contains station IDs, roles or
+exclusions, and input hashes. The Final runner and its analysis read this assignment
 from `configs/coldstart/cohort-v1.json`. The source and prepared hourly archives remain external.
 
 ## What each module does
@@ -103,9 +111,13 @@ pretraining loss curve.
   device is recorded per run and must be reported when runs are combined.
 - Chronos-2 keeps at most its checkpoint context length (2048 in the library default), so the
   longest contexts are truncated from the left.
-- Tuning (tools/coldstart_tune.py): TPE over lr, hidden and steps on a dev tuning subset disjoint from the evaluation subset. Pretraining uses the base train.lr so it can be cached per (hidden, head); the tuned lr applies to target adaptation.
+- Tuning (tools/coldstart_tune.py): TPE over lr, hidden and steps on a dev tuning subset disjoint from the evaluation subset; tune-dev-v2 also searches `pretrain.epochs` (choices 1, 2, 4, 8, which bracket the about 2.1 and 3.0 epochs implied by the v1 fixed steps). Pretraining uses the base train.lr so it can be cached per (hidden, head, pretrain keys); the tuned lr applies to target adaptation, and the chosen epochs go to the `pretrain` entry of the tuned-settings file.
 
 ## From tuning to the single final run
+
+The current sequence uses `tune-dev-v2` → `tuned-settings-v2` → `e2e-dev-v4` (all six dev
+dataset-seed pairs) → lock of `e2e-final-v1`. The steps below describe the v1/v3 files; the v2/v4
+files follow the same steps with `--tag v2`.
 
 1. Tune each backbone for row M7 with the same `--trials` (`tools/coldstart_tune.py --backbone`),
    and row M3 with the same `--trials` on (at least) the backbone M7 will choose (#139 rule 4).

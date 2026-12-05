@@ -1,0 +1,67 @@
+{
+  "description": "Fourth end-to-end dev run (#139, #141), the only dev evidence for the Final lock. Same cohort, seeds, k grid and lambda search as dev-v3, with (1) one source model per city, so every target transfers from same-city stations (#139 RQ1), (2) the pretraining length in epochs from tuned-settings-v2 and (3) the station-keyed replay windows of #144. DO NOT RUN until configs/coldstart/tuned-settings-v2.json exists (tools/coldstart_select_settings.py --tag v2 on tune-dev-v2 runs); coldstart_e2e refuses while it is missing.",
+  "cohort_file": "configs/coldstart/cohort-v1.json",
+  "salt": "coldstart-139-v1",
+  "forced_source_file": "configs/coldstart/old-final-stations.json",
+  "dev_subset": 1000000,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "k_grid": [
+    1,
+    2,
+    4,
+    7,
+    14,
+    28,
+    56
+  ],
+  "lambda_search": {
+    "mode": "bracket",
+    "start": [
+      -4,
+      3
+    ],
+    "max_extra_decades": 3,
+    "points_per_decade": 4
+  },
+  "train_from": "configs/coldstart/tuned-settings-v2.json",
+  "train": {
+    "window_sampling": "station-seed-k-v1",
+    "hidden": 64,
+    "head": 64,
+    "lr": 0.001,
+    "batch_windows": 128,
+    "initial_steps": 100,
+    "daily_steps": 10,
+    "chunk_size": 400,
+    "amp": true
+  },
+  "pretrain": {
+    "source_scope": "city",
+    "batch": 2048
+  },
+  "chronos": {
+    "model": "amazon/chronos-2",
+    "batch": 100
+  },
+  "datasets": {
+    "urbanev": {
+      "files": [
+        "data/processed/urbanev/issue16-start-v1-20261017/hourly.csv"
+      ]
+    },
+    "charged": {
+      "files": [
+        "data/processed/charged/issue17-hourly-v1-20261017/AMS/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/JHB/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/LOA/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ]
+    }
+  }
+}

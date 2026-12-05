@@ -8,7 +8,10 @@ stations are scored (the first "dev_subset" by a salted hash, capped at the dev 
 
 Training settings: the global "train" is overlaid by datasets.<name>.train from the "train_from"
 tuned-settings file (tools/coldstart_select_settings.py), then by an inline datasets.<name>.train;
-"pretrain" merges the same way. The resolved settings are recorded per dataset. A tuned-settings
+"pretrain" merges the same way. The resolved settings are recorded per dataset.
+pretrain.source_scope "city" trains one source model per city, each for pretrain.epochs passes
+over its own pre-T0 windows, and every target uses only its city's model; "dataset" (the
+default, dev-v1..v3) trains one model on all source stations for pretrain.steps. A tuned-settings
 file with per-row entries ({"source_rows", "M3"}) gives M3 its own settings (#139 rule 4): M3 is
 then replayed alone with them (row_train.M3 in the manifest), every other neural row with
 "train". Without per-row entries all neural rows share "train" and are batched as before.
@@ -319,26 +322,23 @@ def run_dataset(
     resolved["m3_settings"] = "train" if m3_settings is None else "row_train.M3"
 
     src_series, src_cal = source_inputs(flat, calendars, source_mask, t0)
+    scope = pretrain.get("source_scope", "dataset")
+    src_groups = R.source_groups(panel.cities[source_mask], scope)
 
     ev = panel.subset(eval_mask)
     ev_cal = calendars[eval_mask]
     ev_flat = flat[eval_mask]
     mask = E.scoring_mask(ev.values, t0, eval_days)
+    ev_groups = R.source_groups(ev.cities, scope)
     rows = []
     lambda_table = []
     pretrain_log = {}
     chronos_log = []
     for seed in cfg["seeds"]:
-        source, losses = R.pretrain_source(
-            src_series,
-            src_cal,
-            pre_settings,
-            pretrain["steps"],
-            pretrain["batch"],
-            seed,
-            device,
+        source, names, pretrain_log[seed] = R.pretrain_sources(
+            src_series, src_cal, src_groups, pre_settings, pretrain, seed, device
         )
-        pretrain_log[seed] = losses
+        source_index = R.source_rows(ev_groups, names)
         stage_one: dict[int, dict[str, np.ndarray]] = {}
         lam_star: dict[int, float] = {}
         for k in [] if m9_lambda is not None else k_list or cfg["k_grid"]:
@@ -385,6 +385,7 @@ def run_dataset(
                     seed,
                     device,
                     distances,
+                    source_index,
                 )
                 maes.update({n: E.station_mae(p, ev.values, mask, t0) for n, p in out.items()})
                 retention.update({n: float(d.mean()) for n, d in distances.items()})
@@ -457,6 +458,7 @@ def run_dataset(
                     settings,
                     seed,
                     device,
+                    source_index=source_index,
                 )
                 maes["M9"] = E.station_mae(m9["M9"], ev.values, mask, t0)
             for name, mae in maes.items():
