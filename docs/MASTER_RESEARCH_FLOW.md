@@ -15,7 +15,7 @@ flowchart TB
   S -->|"~20%"| DEV["Dev stations"]
   S -->|"~20%"| FIN["Final stations (none from the old Final)"]
   subgraph PRIOR["2 · Pretrained knowledge (data before T0 only)"]
-    SRC --> PM["Pretrain small model (backbone chosen on dev)"]
+    SRC --> PM["Pretrain small model per city (backbone chosen on dev)"]
     TS["Chronos-2, pinned checkpoint (zero-shot only)"]
   end
   subgraph TGT["3 · Target protocol, identical for dev and final"]
@@ -27,7 +27,7 @@ flowchart TB
   PM --> ARMS
   TS --> ARMS
   LOOP --> M[("One results table: station × day × k × row")]
-  M --> E["Relative MAE vs lag-24 h naive; Wilcoxon / Hodges–Lehmann; Holm"]
+  M --> E["Relative MAE vs lag-24 h naive; sign test + Holm (HL / Wilcoxon secondary)"]
   E --> Q["RQ1 · RQ2 · RQ3 contrasts and cross-dataset checks"]
 ```
 
@@ -95,7 +95,7 @@ All CHARGED rows are marked valid, but the publisher reports interpolating about
   - sin/cos → one-hot calendar plus a holiday flag (Eq. 3),
   - 7/14/28 → the grid {1, 2, 4, 7, 14, 28, 56},
   - MAE in kWh → relative MAE (Eqs. 14–15),
-  - moving-block bootstrap → Wilcoxon with Hodges–Lehmann intervals and Holm (Eqs. 16–19),
+  - moving-block bootstrap → sign test with Holm as the primary test; Hodges–Lehmann and Wilcoxon as secondary columns (Eqs. 16–19),
   - a new split and a new final cohort.
 - **Added:**
   - rows M2, M5, M8′, M10 and M11,
@@ -170,11 +170,12 @@ The three questions run in order: should we transfer (RQ1), then how much to kee
 | Evaluation after $T_0$ | 90 days | 92 days |
 
 - **Split.** Hashed station ID with a new salt, within each city: about 60% source, 20% dev, 20% final. Stations from the old Final run go to source, never to final.
+- **Same-city source.** Each target station transfers from a model pretrained only on source stations of its own city. UrbanEV has one city, so it has one source model. CHARGED has one source model per city. Pretraining length is set in epochs over that city's source windows, and the number of epochs is tuned on dev.
 - **Time boundary.** Source pretraining uses only data before $T_0$. Target stations get $k \in \{1,2,4,7,14,28,56\}$ days just before $T_0$.
 - **Exclusions.** Exact duplicate series are removed because they leak across splits. Stations whose lag-24 h naive MAE is zero on the evaluation window are removed because relative MAE is undefined there. Counts are reported.
 - **Missing values.** Kept as missing with a mask, never zero-filled.
 - **Datasets kept separate.** Models never transfer between UrbanEV and CHARGED. Only learned rules are carried across, in the M8′ and RQ3 cross-checks. CHARGED-SZH is not treated as external data for UrbanEV.
-- **Small cities.** JHB and SPO have about 6–7 final stations each. CHARGED is tested pooled across cities, and per-city results are descriptive only.
+- **CHARGED reporting scope.** The CHARGED headline contrasts, gates and λ* selection (and the Final M10 choice) pool the stations of AMS, JHB, LOA, MEL and SPO, each transferred from its own city's source model. CHARGED SZH overlaps UrbanEV, so it is excluded from the λ* and M10 choice. It is still run and scored, and it is analysed as its own unit (`charged_szh`) with its own Holm family and no λ gate. Per-city results inside the headline are descriptive only: JHB and SPO have about 6–7 final stations each.
 - **Prequential daily loop** (Dawid 1984; Gama et al. 2013). The forecast for day $d$ is issued at the end of day $d-1$. Then the labels arrive, the forecast is scored and the model is updated. Small models update daily. Zero-shot Chronos-2 uses all labels available so far as context.
 
 ---
@@ -249,19 +250,19 @@ $$\mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{M1,s}}$$
 $$\mathrm{Rel}_m=\exp\Big(\frac1S\sum_s\log\mathrm{rel}_{m,s}\Big)$$
 - (16) Hodges–Lehmann effect [Ref: Hollander, Wolfe & Chicken, ch. 3]:
 $$\ell_s=\log\frac{\mathrm{MAE}_{A,s}}{\mathrm{MAE}_{B,s}},\quad \hat\Delta=\mathrm{median}\{(\ell_i+\ell_j)/2\}_{i\le j},\ \text{reported as }100(e^{\hat\Delta}-1)\%$$
-- (17) Distribution-free 95% CI from the Wilcoxon distribution. No resampling constant is needed:
+- (17) Distribution-free 95% CI for the Hodges–Lehmann effect from the Wilcoxon distribution (secondary). No resampling constant is needed:
 $$[w_{(C_\alpha)},\,w_{(N+1-C_\alpha)}],\quad N=S(S+1)/2$$
-- (18) Wilcoxon signed-rank test [Ref: Wilcoxon 1945; Demšar 2006].
-- (19) Holm adjustment within each RQ, $\alpha=0.05$ [Ref: Holm 1979; Conv: Fisher 1925].
+- (18) Primary test: the paired sign test on $\ell_s$, with the sample median and its order-statistic 95% CI as the effect [Ref: Hollander, Wolfe & Chicken, ch. 3]. The Wilcoxon signed-rank test [Ref: Wilcoxon 1945; Demšar 2006] is a secondary column. Settled on dev (2026-12-03): the Miao–Gel–Gastwirth check rejected symmetry of $\ell_s$ in 91 of 124 dev contrasts, so the sign test is primary for contrasts, gates and λ bracketing (see `docs/data/COLDSTART_ANALYSIS_PLAN.md`).
+- (19) Holm adjustment within each (dataset or analysis unit, RQ), $\alpha=0.05$ [Ref: Holm 1979; Conv: Fisher 1925].
 - (20) Minimum detectable effect [Ref: Cohen 1988, power 0.80]:
 $$\mathrm{MDE}=(z_{0.975}+z_{0.80})\,\sigma_\ell/\sqrt S$$
 
 **RQ3: per-station analysis**
 - (21) Per-station gains ($\ell<0$ means a gain):
 $$\ell^{\mathrm{TL}}_s=\log\frac{\mathrm{MAE}_{M7,s}}{\mathrm{MAE}_{M3,s}},\qquad \ell^{\mathrm{RT}}_s=\log\frac{\mathrm{MAE}_{M8,s}}{\mathrm{MAE}_{M7,s}}$$
-- (22) Station features, computed only from the first $k$ days so they are usable at deployment [Ours]. Here $\bar{\mathbf p}$ is the mean 24-hour daily profile:
+- (22) Station features, computed only from the first $k$ days so they are usable at deployment [Ours]. Here $\bar{\mathbf p}$ is the mean 24-hour daily profile, and $\bar{\mathbf p}_{\mathrm{src}}$ is that of the station's own-city source. The RQ3 cross-dataset check compares UrbanEV with the CHARGED headline; CHARGED SZH is not part of it:
 $$\mu_s=\overline{y_s},\quad \mathrm{CV}_s=\sigma_s/\mu_s,\quad z_s=\text{share of zero hours},\quad \rho_s=\mathrm{corr}(\bar{\mathbf p}_s,\bar{\mathbf p}_{\mathrm{src}})$$
-- (23) Association and groups [Ref: Spearman rank correlation; Holm 1979; Wilcoxon 1945]. Use Spearman $\rho(\text{feature},\ell_s)$ with Holm across features, then compare gains across tertile groups with Wilcoxon. A feature that is significant on one dataset's dev must show the same sign on the other dataset's final.
+- (23) Association and groups [Ref: Spearman rank correlation; Holm 1979; Wilcoxon 1945]. Use Spearman $\rho(\text{feature},\ell_s)$ with Holm across features, then compare gains across tertile groups with the Wilcoxon rank-sum (Mann–Whitney) test. A feature that is significant on one dataset's dev must show the same sign on the other dataset's final.
 
 </details>
 
@@ -367,7 +368,7 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 **Checks during P1–P2**
 - Does Chronos-2 work with a 24-point context at $k=1$?
 - Are holiday calendars available for China and the six CHARGED cities?
-- Does the Wilcoxon symmetry assumption hold on dev? If not, use a sign test.
+- [x] Wilcoxon symmetry on dev: settled 2026-12-03. Symmetry was rejected, so the sign test is primary (Eq. 18).
 - λ bracketing depends on the dev size; report the dev MDE next to the brackets.
 - Verify the 10/20-day target histories of Narayana Gowda et al. in the full text.
 - Read STDeepSeek and Bao et al. 2026 in full if library access appears.
