@@ -44,6 +44,20 @@ def read_cohort(cfg: dict, dataset: str, input_hashes: dict) -> dict[str, str] |
     return entry["stations"]
 
 
+PRETRAIN_PREFIX = "pretrain."
+
+
+def split_params(params: dict) -> tuple[dict, dict]:
+    """Split suggested values into TrainSettings fields and pretrain.<key> overrides."""
+    train = {k: v for k, v in params.items() if not k.startswith(PRETRAIN_PREFIX)}
+    pretrain = {
+        k.removeprefix(PRETRAIN_PREFIX): v
+        for k, v in params.items()
+        if k.startswith(PRETRAIN_PREFIX)
+    }
+    return train, pretrain
+
+
 def lambda_from_manifests(paths: list[Path]) -> dict:
     """Dev lambda*(k) per dataset pooled over dev runs: geometric median over their seeds."""
     by_k: dict[str, dict[int, dict[int, float]]] = {}

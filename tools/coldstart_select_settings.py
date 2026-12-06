@@ -25,7 +25,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tools.coldstart_inputs import ROOT, sha256_file
+from tools.coldstart_inputs import ROOT, sha256_file, split_params
 
 SIMPLICITY = ("dlinear", "gru", "lstm")
 TIE_RULE = (
@@ -87,11 +87,13 @@ def choose(candidates: list[dict], tolerance: float) -> dict:
     chosen = min(tied, key=lambda c: SIMPLICITY.index(c["backbone"]))
     others = [c for c in ranked if c is not chosen]
     runner_up = others[0] if others else None
+    train, pretrain = split_params(chosen["best_params"])
     return {
         "backbone": chosen["backbone"],
-        "train": {**chosen["base_train"], **chosen["best_params"], "backbone": chosen["backbone"]},
-        # Tuning pretrains with the base lr and tunes lr for target adaptation only.
-        "pretrain": {"lr": chosen["base_train"]["lr"]},
+        "train": {**chosen["base_train"], **train, "backbone": chosen["backbone"]},
+        # Tuning pretrains with the base lr and tunes lr for target adaptation only; searched
+        # pretrain.<key> values (for example epochs) are kept with the pretraining settings.
+        "pretrain": {"lr": chosen["base_train"]["lr"], **pretrain},
         "objective": chosen["objective"],
         "lowest_objective": best,
         "tied_within_tolerance": [c["backbone"] for c in tied],
@@ -129,7 +131,7 @@ def m3_settings(chosen: dict, m3_runs: list[dict]) -> dict:
         "row": M3_ROW,
         "backbone": backbone,
         "backbone_from": "chosen on the source row and shared; only training settings differ",
-        "train": {**m3["base_train"], **m3["best_params"], "backbone": backbone},
+        "train": {**m3["base_train"], **split_params(m3["best_params"])[0], "backbone": backbone},
         "objective": m3["objective"],
         "run_id": m3["run_id"],
         "trials": m3["trials"],

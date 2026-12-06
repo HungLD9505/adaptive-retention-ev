@@ -279,6 +279,15 @@ class ProposeGridTests(unittest.TestCase):
             m["datasets"]["urbanev"]["input_sha256"] = {"input.csv": "input-hash"}
             path.write_text(json.dumps(m))
             L.verify_dev_sources(cfg, [path])
+            per_city = {**cfg, "pretrain": {"source_scope": "city"}}
+            with self.assertRaisesRegex(L.LockError, "dev source scope"):
+                L.verify_dev_sources(per_city, [path])
+            m["datasets"]["urbanev"]["settings"] = {"pretrain": {"source_scope": "city"}}
+            path.write_text(json.dumps(m))
+            L.verify_dev_sources(per_city, [path])
+            with self.assertRaisesRegex(L.LockError, "dev source scope"):
+                L.verify_dev_sources(cfg, [path])
+            del m["datasets"]["urbanev"]["settings"]
             m["datasets"]["urbanev"]["lambda"].pop()
             path.write_text(json.dumps(m))
             with self.assertRaisesRegex(L.LockError, "Missing dev"):
