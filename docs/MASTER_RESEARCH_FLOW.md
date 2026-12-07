@@ -175,7 +175,7 @@ The three questions run in order: should we transfer (RQ1), then how much to kee
 - **Exclusions.** Exact duplicate series are removed because they leak across splits. Stations whose lag-24 h naive MAE is zero on the evaluation window are removed because relative MAE is undefined there. Counts are reported.
 - **Missing values.** Kept as missing with a mask, never zero-filled.
 - **Datasets kept separate.** Models never transfer between UrbanEV and CHARGED. Only learned rules are carried across, in the M8′ and RQ3 cross-checks. CHARGED-SZH is not treated as external data for UrbanEV.
-- **CHARGED reporting scope.** The CHARGED headline contrasts, gates and λ* selection (and the Final M10 choice) pool the stations of AMS, JHB, LOA, MEL and SPO, each transferred from its own city's source model. CHARGED SZH overlaps UrbanEV, so it is excluded from the λ* and M10 choice. It is still run and scored, and it is analysed as its own unit (`charged_szh`) with its own Holm family and no λ gate. Per-city results inside the headline are descriptive only: JHB and SPO have about 6–7 final stations each.
+- **CHARGED reporting scope.** The CHARGED headline contrasts, gates and λ* selection (and the Final M10 choice) pool the stations of AMS, JHB, LOA, MEL and SPO, each transferred from its own city's source model. CHARGED SZH overlaps UrbanEV, so it is excluded from the λ* and M10 choice. It is still run and scored, and it is analysed as its own unit (`charged_szh`) with its own Holm family and no λ gate. Per-city results inside the headline are descriptive only: the [frozen cohort](../configs/coldstart/cohort-v1.json) has 2 Final stations in JHB and 5 in SPO.
 - **Prequential daily loop** (Dawid 1984; Gama et al. 2013). The forecast for day $d$ is issued at the end of day $d-1$. Then the labels arrive, the forecast is scored and the model is updated. Small models update daily. Zero-shot Chronos-2 uses all labels available so far as context.
 
 ---
@@ -339,10 +339,9 @@ GPU time comes from Kaggle (about 30 GPU-h per week for each team member's own a
 
 Total is about 30–50 GPU-h. Each part is saved under its own run ID.
 
-If the measured cost is too high, cut in this order, and declare every cut:
-1. 5 seeds → 3.
-2. $k$ → {1, 2, 7, 28, 56}.
-3. A final subset sized by MDE.
+Start Final only after the reviewed lock merges. Score UrbanEV and CHARGED with seeds 0–4, the full $k$ grid $\{1,2,4,7,14,28,56\}$ and every station in the frozen Final cohort, including CHARGED-SZH for separate reporting. Follow the job board in [#148](https://github.com/HungLD9505/adaptive-retention-ev/issues/148) for execution and acceptance.
+
+If an infrastructure failure interrupts a job, retry only its affected board rows under the same Final lock and pinned code after recording the reason and failed run ID. Preserve the failed attempt and record both attempts in the run index.
 
 </details>
 
@@ -360,8 +359,8 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
   - Acceptance: Gate 1 passes and the cost estimate is re-measured.
 - [ ] **P3–P5 Dev runs.** RQ1 curves, the λ procedure, M9, M8′, and RQ3 features.
   - Acceptance: Gate 2 passes, and config and analysis plan are frozen.
-- [ ] **P6 Final.** One run.
-  - Acceptance: every declared contrast is reported, including nulls.
+- [ ] **P6 Final.** Execute the locked Final design in Section 11.
+  - Acceptance: every declared Final job passes the run checks, the analysis uses those accepted outputs, and every declared contrast is reported, including nulls.
 - [ ] **P7 Writing.** Thesis in the order gap, RQ, data, method, results, plus an 8-page paper.
   - Acceptance: every number traces to a run ID.
 
