@@ -1,0 +1,193 @@
+{
+ "tag": "v2",
+ "issue": [
+  139,
+  141
+ ],
+ "created_utc": "2026-12-08T04:02:15Z",
+ "acceptance_scope": "Training settings chosen on dev tuning stations only; not a result.",
+ "row": "M7",
+ "source_rows": "M7 settings; used by every source-initialised row",
+ "row_settings": {
+  "M3": "tuned separately with the same budget on the M7 backbone"
+ },
+ "objective": "mean over k of mean per-station log(MAE / MAE_M1); lower is better",
+ "tolerance": 0.0,
+ "rule": "Backbones whose best objective is within the tolerance of the lowest are tied; the simplest tied backbone is chosen in the order dlinear < gru < lstm.",
+ "margin_definition": "runner-up objective minus chosen objective; negative when the tie rule chose a simpler backbone over a slightly better one",
+ "datasets": {
+  "charged": {
+   "source_rows": {
+    "backbone": "gru",
+    "train": {
+     "hidden": 128,
+     "head": 64,
+     "lr": 0.00011258096859641809,
+     "batch_windows": 128,
+     "initial_steps": 200,
+     "daily_steps": 10,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "gru"
+    },
+    "pretrain": {
+     "lr": 0.001,
+     "epochs": 8
+    },
+    "objective": -0.2998387217979736,
+    "lowest_objective": -0.2998387217979736,
+    "tied_within_tolerance": [
+     "gru"
+    ],
+    "runner_up": {
+     "backbone": "dlinear",
+     "objective": -0.2782502651677818
+    },
+    "margin_to_runner_up": 0.02158845663019182,
+    "candidates": [
+     {
+      "run_id": "tune-charged-M7-gru-20261207T151538Z-23748d5-s0",
+      "backbone": "gru",
+      "objective": -0.2998387217979736,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "f08730013af78abbf8ebce04f957e1386911595cfa1d72c46e4479abc4ee53fd"
+     },
+     {
+      "run_id": "tune-charged-M7-dlinear-20261207T162928Z-23748d5-s0",
+      "backbone": "dlinear",
+      "objective": -0.2782502651677818,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "97b022891ecf470dad4d5792aa8350aaf5cf53e55c189d82c4e83b3a991b7a9d"
+     },
+     {
+      "run_id": "tune-charged-M7-lstm-20261207T155100Z-23748d5-s0",
+      "backbone": "lstm",
+      "objective": -0.2671834290219158,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "b772c92c3888219870209061300f439a2c0fd452c932adafd3942c2a3bb925b1"
+     }
+    ]
+   },
+   "M3": {
+    "row": "M3",
+    "backbone": "gru",
+    "backbone_from": "chosen on the source row and shared; only training settings differ",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.0010121332682111522,
+     "batch_windows": 128,
+     "initial_steps": 100,
+     "daily_steps": 20,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "gru"
+    },
+    "objective": -0.04209243983736649,
+    "run_id": "tune-charged-M3-gru-20261207T175323Z-23748d5-s0",
+    "trials": 15,
+    "trials_completed": 15,
+    "k_list": [
+     2,
+     7,
+     28
+    ],
+    "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+    "manifest_sha256": "38fe79ecb72bfa97f64c914e7cf1c01f45fd42cf4ebdc7f17967a46de6045a1e"
+   }
+  },
+  "urbanev": {
+   "source_rows": {
+    "backbone": "dlinear",
+    "train": {
+     "hidden": 64,
+     "head": 64,
+     "lr": 0.00010924118351371683,
+     "batch_windows": 128,
+     "initial_steps": 50,
+     "daily_steps": 20,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "dlinear"
+    },
+    "pretrain": {
+     "lr": 0.001,
+     "epochs": 2
+    },
+    "objective": -0.3891576880167063,
+    "lowest_objective": -0.3891576880167063,
+    "tied_within_tolerance": [
+     "dlinear"
+    ],
+    "runner_up": {
+     "backbone": "lstm",
+     "objective": -0.3813428833991161
+    },
+    "margin_to_runner_up": 0.00781480461759021,
+    "candidates": [
+     {
+      "run_id": "tune-urbanev-M7-dlinear-20261207T193142Z-23748d5-s0",
+      "backbone": "dlinear",
+      "objective": -0.3891576880167063,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "35103e07f23230855c7bb9e369a3e6f894cccc617436886a8b7b22f7d0c5ce00"
+     },
+     {
+      "run_id": "tune-urbanev-M7-lstm-20261207T185115Z-23748d5-s0",
+      "backbone": "lstm",
+      "objective": -0.3813428833991161,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "f0de6e4f969480bb7a5d78b20cb7375442a48fb771652acc6058ad0e88911d82"
+     },
+     {
+      "run_id": "tune-urbanev-M7-gru-20261207T181558Z-23748d5-s0",
+      "backbone": "gru",
+      "objective": -0.3801067992387366,
+      "trials": 15,
+      "trials_completed": 15,
+      "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+      "manifest_sha256": "5ad5083b51ffa5c27be037ce4aa78ef56357e11bc8d680915557712a3a058f40"
+     }
+    ]
+   },
+   "M3": {
+    "row": "M3",
+    "backbone": "dlinear",
+    "backbone_from": "chosen on the source row and shared; only training settings differ",
+    "train": {
+     "hidden": 32,
+     "head": 64,
+     "lr": 0.0012520653814999472,
+     "batch_windows": 128,
+     "initial_steps": 100,
+     "daily_steps": 10,
+     "chunk_size": 400,
+     "amp": true,
+     "backbone": "dlinear"
+    },
+    "objective": -0.2978682059404079,
+    "run_id": "tune-urbanev-M3-dlinear-20261207T201411Z-23748d5-s0",
+    "trials": 15,
+    "trials_completed": 15,
+    "k_list": [
+     2,
+     7,
+     28
+    ],
+    "config_sha256": "6be8d1fb7f681c9276d1a17ecec1b5cb134a90b5b437ed07c0adec4937ac3fb3",
+    "manifest_sha256": "f93d1e289e098219c7621832ed339b3de20484b8d2a6ff60c70ed68eb7dd453f"
+   }
+  }
+ },
+ "ignored_runs": []
+}
