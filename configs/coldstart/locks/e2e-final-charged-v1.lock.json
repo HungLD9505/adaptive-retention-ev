@@ -1,0 +1,61 @@
+{
+ "config": "e2e-final-charged-v1.json",
+ "config_sha256": "0b38712f0be5f87f0217a2982b9261bfd7217e8bb61717a532ec8666cfb99698",
+ "analysis_plan": "docs/data/COLDSTART_ANALYSIS_PLAN.md",
+ "analysis_plan_sha256": "c2d270714fd7d5a2e899c35638bb0bd267d84cdb7f581958cfdb305f195df597",
+ "analysis_code": "tools/coldstart_analyze.py",
+ "analysis_code_sha256": "80599abf4df45a398337bb14bf9b8171050f831d497b5128f4f3dda15e57fd68",
+ "execution_sha256": {
+  "ev_coldstart/__init__.py": "1787aad35a3f401930527ced5c5963e406afa267d8c9fce96476f6ae73837e6f",
+  "ev_coldstart/data.py": "564d853441788bcc283d077abeb018f5fb153576c39d0a3c672b7f6985295785",
+  "ev_coldstart/evaluate.py": "2b4aed898e7e401c3def9a8683c38677d218808ddc835d6b0019dd5851ac0461",
+  "ev_coldstart/model.py": "d28c159e4c4c9f6668492d9af32b25ed6e050c0f8f5fc19c7e039b59152e2fe8",
+  "ev_coldstart/replay.py": "9e47faa4385bc08e081c7fe0c9b28f25f820376541f2c4a9f910967fdfc5739e",
+  "tools/coldstart_analyze.py": "80599abf4df45a398337bb14bf9b8171050f831d497b5128f4f3dda15e57fd68",
+  "tools/coldstart_chronos_cache.py": "97bd914e6f0c1186d26d8a8f4cba9431cb41aff09386f283800ba0c3c990477e",
+  "tools/coldstart_e2e.py": "56bb565f7d30c37bfe3a7c591a546684a8c05b2a7e83f0d96987eb4834fcc298",
+  "tools/coldstart_figures.py": "c81f220a7f9f1532be8b7a966fd882a3550947ec52359a6e7b1c418f1a167263",
+  "tools/coldstart_freeze_cohort.py": "71ded0b70f716fc5fd15727e477367b1de2947ab3e4916bdb94a1c7c9e6e144f",
+  "tools/coldstart_inputs.py": "13393fa9425e52b27589b7401affa42f1f765cbdfddb9d9e98dfce6b41b7d897",
+  "tools/coldstart_lock.py": "9116511ac803e2289f8df8964ae771c8ec6972033748fcc74a4129ed22f66b12",
+  "tools/coldstart_select_settings.py": "47a886d41c1499c9ccef48c1cce680e720b87bb49942c11f2c0921bc0a63cddd",
+  "tools/coldstart_thesis_tables.py": "7833ac6cd425621f9605760e7f4b224c2b1d14def64a1fd549f0f433d369a509",
+  "tools/coldstart_tune.py": "d7405a067f9457f57c2c23dc562c05afa55f6dc75bdcb55253d7b208065e7d03"
+ },
+ "input_sha256": {
+  "data/processed/charged/issue17-hourly-v1-20261017/AMS/hourly.csv": "03f38e07d9bf882a78965f7ec78bf8beb7e8f11f9f8af444bbff732a39468a5a",
+  "data/processed/charged/issue17-hourly-v1-20261017/JHB/hourly.csv": "1e54437e0cd680cfbced4cdfa1492b9acaf7997e079f61ae9f4006ad120602c7",
+  "data/processed/charged/issue17-hourly-v1-20261017/LOA/hourly.csv": "2710e078636ce018e2debb63be9a741e27af793a6285aed74d2449b6dd7c3d15",
+  "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv": "cc51ad0112cf2b95b4d8473e330def4567915d21248ed0b185452c97323c541a",
+  "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv": "d9966b20c1b2493a31d1e9fe42bf727a5390ca63f3588805e3d02eb5562eb236",
+  "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv": "e26520e37e8a3f4e5782941a8583b6e2b67c0f8d02de1fc2c7a1dd7647477c85"
+ },
+ "coverage": {
+  "datasets": [
+   "charged"
+  ],
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "k_grid": [
+   1,
+   2,
+   4,
+   7,
+   14,
+   28,
+   56
+  ]
+ },
+ "referenced_sha256": {
+  "configs/coldstart/old-final-stations.json": "16e725f74d079733cf96edc47f3f5ee255eec3c4f6104f23a59540947b82c1a2",
+  "configs/coldstart/tuned-settings-v2.json": "af8134e8a3ab8a7e7f9343aa639b0667ef7a86c466582db193347179ce3304c6",
+  "configs/coldstart/cohort-v1.json": "20ebbd9e65aae95d9d10023866327c86c1d69c9426ad16894c44601b53e74127"
+ },
+ "locked_at_commit": "53c45f92cef981d233ac4c527d4434779d939311",
+ "created_utc": "2026-12-10T11:25:49Z"
+}
