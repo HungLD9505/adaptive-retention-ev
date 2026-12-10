@@ -6,8 +6,13 @@
 fine-tuning (M7) improved on the target-only model wherever M3 was available.
 The paired advantage narrowed as more target history became available. Chronos-2
 was the strongest forecast in the comparison. M7 had about 5\% higher paired
-median MAE than Chronos-2 throughout the tested history range. This ordering also
-appeared in the CHARGED development comparison.
+median MAE than Chronos-2 throughout the tested history range. CHARGED Final
+reproduced the ordering on 435 held-out stations: M7 improved on the persistence
+and seasonal naive forecasts by 21--31\% and on target-only training by 18--36\%,
+target-only training did not beat persistence at any history length, and M7 stayed
+20--33\% above Chronos-2 on the five-city headline and 11--15\% above it on CHARGED/SZH.
+The size of the Chronos-2 advantage therefore depends on the dataset, but its
+direction does not.
 
 \paragraph{RQ2.} Fixed L2-SP (M8) did not improve on free fine-tuning (M7).
 M9 recovered some of M8's loss at short histories. The minimum of the UrbanEV
@@ -19,14 +24,25 @@ experiments. It cannot serve as a development-selected coefficient for this Fina
 The transferred coefficient (\Mp{}) showed a small paired benefit at short
 histories alongside higher geometric-mean relative MAE, illustrating that the
 typical station effect and the cohort geometric mean answer different questions.
-The absence of an UrbanEV Final M8 advantage over M7 differs from the paired M8 advantage
-in CHARGED/SZH development at $k\leq28$, a cohort excluded from CHARGED coefficient selection.
+CHARGED Final confirmed that M8 does not improve on M7: the difference was not
+significant for $k\leq7$ and M8 was 1.4--3.0\% worse for $k\geq14$. M9 changed M8
+by at most 1.5\%, and the UrbanEV curve applied to CHARGED (\Mp{}) was 6--19\% worse
+than M8 for $k\leq14$. Unlike UrbanEV, the CHARGED Final sweep had its minimum at an
+interior coefficient ($\lambda=0.01$ to $0.1$) for short histories, so a weak penalty
+can help a little, but the development-selected coefficients were larger than this
+minimum and did not recover the benefit. The paired M8 advantage seen in CHARGED/SZH
+development at $k\leq28$ did not carry over to the headline Final cohort.
 
 \paragraph{RQ3.} The UrbanEV Final associations suggest that prefix variability,
 sparsity and agreement with the source profile can help describe the size of
 the transfer benefit over target-only training. The tested prefix features did
 not yield an adjusted association for the incremental benefit of M8 over M7.
-A cross-dataset station-selection rule remains unverified.
+On CHARGED Final the transfer associations were stronger (all 24 significant), and
+18 of 28 retention associations were significant, for example stations with more
+variable prefixes lost less from the penalty. The two Final cohorts agreed in sign
+in 35 of 52 feature--history cells, and 21 of 26 significant UrbanEV development
+associations had the same sign on CHARGED Final. These agreements describe the
+cohorts; they do not establish a station-selection rule.
 
 \section{Relation to prior work}\label{sec:disc-prior}
 
@@ -50,14 +66,16 @@ estimates therefore use four seeds, and the other lengths use five. The failure
 could be related to conditions that also affect error, so the four-seed estimate
 is conditional on successful completion. The completed UrbanEV Final manifests record NVIDIA Tesla T4 GPUs and two
 PyTorch and Python stacks (Section~\ref{sec:s-compute}). Seeds are distributed unevenly
-across the stacks. The experiment does not isolate numerical precision as a cause.
+across the stacks. One CHARGED Final run (seed 3, $k\in\{1,2\}$) used an NVIDIA L4 instead of a T4 with the same FP16 code path; its numbers can differ slightly from a T4 run. The experiment does not isolate numerical precision as a cause.
 
 \subsection{Development evidence and selection noise}\label{sec:lim-dev}
-CHARGED is development evidence. The CHARGED $\lambda^*(k)$ curve used for
+The CHARGED $\lambda^*(k)$ curve used for
 UrbanEV Final \Mp{} was computed from two development seeds, excluding
 CHARGED/SZH. This limits the evidence about the stability of that curve.
 With the third development seed, CHARGED $\lambda^*(1)$ moves from 0.750 to 1.0 and $\lambda^*(14)$ from 0.750 to 0.316, so \Mp{} at $k=1$ and $k=14$ used coefficients that the full development evidence does not support.
-The prescribed cross-dataset RQ3 sign check remains unverified. Some development
+The CHARGED-development-to-UrbanEV-Final RQ3 check was not run, because the CHARGED
+development association table lacked the seed 2 M9 run; only the UrbanEV-to-CHARGED
+direction is reported. Some development
 endpoints failed the formal CI criterion. The lock retained the fallback decades under \href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7583864044}{the lead decision in issue \#148}.
 The Final minimum describes the tested grid, which for UrbanEV omits $\lambda=10^{-5}$ to $10^{-3}$ that the declared union rule would include (Section~\ref{sec:r-gates}). There is no completed
 seed-count or grid-density sensitivity analysis among the supplied outputs.

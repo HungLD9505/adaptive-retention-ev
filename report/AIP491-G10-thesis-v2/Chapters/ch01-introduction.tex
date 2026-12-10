@@ -41,7 +41,7 @@ The contribution is empirical. No new architecture is proposed. The thesis contr
   \item one controlled protocol for day-ahead forecasting at new stations with 1 to 56 days of history, in which seasonal naive, target-only, transfer and zero-shot Chronos-2 forecasts are scored on the same cells with the same metric, so that the number of days from which transfer starts or stops paying off, if such a number exists, can be read off directly;
   \item a map of how strongly a transferred model should stay near its source as a function of target data, together with a test of a data-adaptive $\lambda$ schedule (M9);
   \item an analysis of which stations gain or lose from transfer, and a test of whether this can be predicted by a rule computable from the first days at a new station;
-  \item a cross-dataset check of the retention curve and station-feature associations without re-tuning. The current evaluation transfers the CHARGED development curve to UrbanEV Final. The reverse retention transfer and the UrbanEV-to-CHARGED RQ3 sign check are to be completed with CHARGED Final.
+  \item a cross-dataset check of the retention curve and station-feature associations without re-tuning. The evaluation transfers each dataset's development curve to the other dataset's Final cohort and compares the station-feature associations of the two Final cohorts.
 \end{enumerate}
 M9 is the only new procedure, and it is tested as a hypothesis. Positive and negative outcomes both answer the questions above.
 

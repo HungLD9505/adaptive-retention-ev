@@ -151,7 +151,7 @@ development stations.
 
 \section{Compute}\label{sec:s-compute}
 
-The completed UrbanEV Final runs used Tesla T4 GPUs. The manifests record PyTorch \texttt{2.11.0+cu130} with Python \texttt{3.13.16} for 17 runs and PyTorch \texttt{2.14.1+cu130} with Python \texttt{3.13.18} for 12 runs.
+The completed UrbanEV Final runs used Tesla T4 GPUs. The manifests record PyTorch \texttt{2.11.0+cu130} with Python \texttt{3.13.16} for 17 runs and PyTorch \texttt{2.14.1+cu130} with Python \texttt{3.13.18} for 12 runs. The 30 CHARGED Final runs record PyTorch \texttt{2.11.0+cu130} with Python \texttt{3.13.16} for 20 runs and PyTorch \texttt{2.14.1+cu130} with Python \texttt{3.13.18} for 10 runs. Twenty-nine of them used Tesla T4 GPUs; the seed 3 run for $k\in\{1,2\}$ used an NVIDIA L4 because no T4 was available, with the locked notebook and CUDA/FP16 path unchanged (declared deviation). Attempts to run CHARGED groups on CPU were stopped before producing output and are not part of the analysis.
 The run manifests record elapsed time and device. The run index in
 Appendix~\ref{app:runs} identifies the artifacts used for this evaluation.
 The full history grid and held-out station cohort were retained, with the

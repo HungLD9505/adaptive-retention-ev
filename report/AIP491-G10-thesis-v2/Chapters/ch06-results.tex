@@ -8,7 +8,7 @@ rerun reproduced the error. The analysis permits precisely this missing combinat
 Every $k<56$ uses five seeds, and $k=56$ uses the four completed seeds on the same
 261 stations. Appendix~\ref{app:runs} identifies the run artifacts and the failure record.
 
-CHARGED results are development results from the dev-v4 readback of seeds 0 and 1.
+CHARGED Final results on 435 held-out test stations are reported in Section~\ref{sec:r-charged-final}. The CHARGED development results below are from the dev-v4 readback of seeds 0 and 1.
 The pooled development group includes 271 stations in AMS, JHB, LOA, MEL and SPO.
 The 155 CHARGED/SZH development stations are reported separately. CHARGED's development
 coefficient curve for UrbanEV Final \Mp{} also uses seeds 0 and 1 and excludes SZH.
@@ -236,9 +236,11 @@ MAE for M7. For profile similarity at $k=7$, the median paired change was
 $-12.3\%$ in the top tertile and $-7.4\%$ in the bottom tertile.
 
 No tested prefix feature was associated with the M8 vs M7 retention log ratio at
-the Holm-adjusted threshold. The delivered \texttt{rq3\_replication.csv} contains no
-test rows. The UrbanEV associations therefore describe its Final cohort, and a
-replicated cross-dataset station-selection rule remains unverified.
+the Holm-adjusted threshold. The UrbanEV Final analysis has no cross-dataset
+replication rows, because the CHARGED development association table was not
+available when it was run. The opposite direction, UrbanEV development to CHARGED
+Final, is reported in Section~\ref{sec:r-charged-final}. The UrbanEV associations
+describe its Final cohort, and a validated station-selection rule remains open.
 
 \begin{landscape}
 \begin{figure}[H]
@@ -252,9 +254,10 @@ favour the first method in each comparison. All five seeds contribute at $k=7$.}
 
 {\small
 \begin{longtable}{@{}llccccc@{}}
-\caption{RQ3 prefix features and station log ratios. The generated table has
-UrbanEV Final coefficients and Holm-adjusted $p$-values; CHARGED Final entries and
-same-sign indicators are unavailable. At $k=56$, the analysis uses four seeds because seed 3 is missing.}
+\caption{RQ3 prefix features and station log ratios on UrbanEV Final and the CHARGED Final
+five-city headline. Each dataset was analysed under its own lock; the rows combine the two
+analyses with the tool's row formatter, and ``Same sign'' compares the two Spearman
+coefficients as in the analysis tool. UrbanEV at $k=56$ uses four seeds because seed 3 is missing.}
 \label{tab:r-rq3}\\
 \toprule
 Gain & Feature & $k$ & $r^{\mathrm S}$ UrbanEV & $r^{\mathrm S}$ CHARGED
@@ -268,7 +271,7 @@ Gain & Feature & $k$ & $r^{\mathrm S}$ UrbanEV & $r^{\mathrm S}$ CHARGED
 \endhead
 \bottomrule
 \endfoot
-\resultrows{Results/urbanev-final-rq3}
+\resultrows{Results/final-rq3-combined}
 \end{longtable}
 }
 

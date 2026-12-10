@@ -2,25 +2,28 @@
 This thesis evaluates next-day hourly electric vehicle charging energy
 forecasts with 1--56 days of target history. A matched replay compares
 seasonal naive forecasts, target-only training, same-city transfer,
-L2-SP retention and zero-shot Chronos-2. UrbanEV Final covers 261 held-out
-test stations, and CHARGED results are from development. Accuracy is
+L2-SP retention and zero-shot Chronos-2. The held-out Final evaluation covers
+261 UrbanEV test stations and 435 CHARGED test stations, with the CHARGED
+headline pooling five cities and Shenzhen (SZH) reported separately. Accuracy is
 summarised with station-relative mean absolute error (MAE) and paired
 sign tests with Holm adjustment.
 
-On UrbanEV Final, free fine-tuning (M7) improved on target-only training
-where both were evaluated. M7 had about 5\% higher paired median
-MAE than zero-shot Chronos-2. Fixed L2-SP (M8) did not
-improve on M7. The smallest tested positive retention coefficient gave
-the lowest relative MAE in the sweep at each history length, and the descriptive endpoint check had
-a high-end difference below 0.001\% relative to M5. Prefix characteristics
-were associated with the gain from transfer over target-only training.
-A cross-dataset station-selection rule remains unverified.
+On both datasets, free fine-tuning from a same-city source (M7) improved on
+target-only training and on the naive baselines. Zero-shot Chronos-2 was the
+strongest forecast: M7 had about 5\% higher paired median MAE on UrbanEV and
+20--33\% higher on the CHARGED headline. Fixed L2-SP with a development-selected
+coefficient (M8) did not improve on M7 on either dataset, the data-adaptive
+schedule (M9) changed M8 by at most a few percent, and a coefficient curve
+transferred from the other dataset without re-tuning was worse on CHARGED at
+short histories. Prefix characteristics were associated with the gain from
+transfer on both datasets, with the same sign in 35 of 52 feature--history
+cells; a validated station-selection rule remains open.
 
 UrbanEV at 56 days uses four seeds because M3 produced a non-finite
-forecast for seed 3 on both attempts. The analysis allows only that
-missing seed--history combination. The CHARGED development coefficient
-used for M8\ensuremath{'} was estimated from two seeds, and the UrbanEV
-$\lambda$ grid omits $10^{-5}$ to $10^{-3}$, which its declared rule would include.
+forecast for seed 3 on both attempts. One CHARGED Final run used an NVIDIA L4
+instead of a T4. The CHARGED development coefficient used for M8\ensuremath{'}
+on UrbanEV was estimated from two seeds, and the UrbanEV $\lambda$ grid omits
+$10^{-5}$ to $10^{-3}$, which its declared rule would include.
 
 \vspace{0.5cm}
 \noindent\textbf{Keywords:} electric vehicle charging, demand forecasting,

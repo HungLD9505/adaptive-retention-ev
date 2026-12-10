@@ -29,6 +29,32 @@ missing combination \texttt{(urbanev, 3, 56)}.
 \end{longtable}
 }
 
+\section{CHARGED Final}
+
+The \href{https://github.com/HungLD9505/adaptive-retention-ev/releases/tag/runs-final-charged-v1}{CHARGED Final run release}
+contains the 30 accepted runs. The analysis used the lock
+\texttt{configs/coldstart/locks/e2e-final-charged-v1.lock.json} at tag
+\texttt{coldstart-final-charged-v1} (commit \texttt{f51c23b}); its code and analysis
+plan are identical to the UrbanEV v2 lock. Each seed and history group has exactly one
+accepted run, and each run was checked independently before upload
+(\href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148}{issue \#148}).
+The \texttt{k1-2} runs contain both $k=1$ and $k=2$.
+
+{\small
+\begin{longtable}{@{}ll@{}}
+\caption{CHARGED Final analyzed run IDs.}\\
+\toprule Run ID & GPU \\
+\midrule
+\endfirsthead
+\toprule Run ID & GPU \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-final-run-index}
+\end{longtable}
+}
+
 \section{Development}
 
 The CHARGED dev-v4 readback uses the artifacts named in its analysis report.

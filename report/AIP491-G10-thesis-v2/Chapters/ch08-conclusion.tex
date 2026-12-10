@@ -1,38 +1,41 @@
 \chapter{Conclusion}\label{chap:conclusion}
 
 This thesis compared day-ahead hourly EV charging forecasts under restricted
-target history. The main evaluation used 261 held-out UrbanEV Final stations.
-CHARGED dev provided development evidence. All conclusions below refer to
-the matched forecasting protocol and the evaluated history grid.
+target history. The held-out evaluation used 261 UrbanEV Final stations and 435
+CHARGED Final stations. All conclusions below refer to the matched forecasting
+protocol and the evaluated history grid.
 
 \paragraph{RQ1.} Same-city transfer with free fine-tuning reduced MAE relative
-to target-only training wherever both methods were evaluated. M7 had about 5\% higher paired median MAE than
-zero-shot Chronos-2 throughout the UrbanEV Final history grid.
+to target-only training wherever both methods were evaluated, on both datasets.
+Zero-shot Chronos-2 was the strongest forecast on both: M7 had about 5\% higher
+paired median MAE on UrbanEV and 20--33\% higher on the CHARGED headline.
 
 \paragraph{RQ2.} The fixed development-selected L2-SP penalty (M8) did not
 improve on free fine-tuning (M7). The UrbanEV Final sweep found its lowest
 relative MAE at the smallest tested positive $\lambda$ at every history
 length. At the largest coefficient, the descriptive UrbanEV Final difference
-from the frozen model was below 0.001\%. The short-history paired gains
-from using the CHARGED development coefficient curve were small and did
-not extend to the geometric-mean error.
+from the frozen model was below 0.001\%. On CHARGED Final, M8 was no better than M7 at short histories and 1.4--3.0\%
+worse from 14 days on, M9 changed M8 by at most 1.5\%, and the UrbanEV curve
+transferred without re-tuning was clearly worse at short histories. A weak
+penalty gave a small post hoc improvement on CHARGED, which the development
+selection did not find.
 
-\paragraph{RQ3.} UrbanEV Final showed associations between observable station
-features and the gain from transfer over target-only training. A
-cross-dataset station-selection rule and a feature-based retention rule
-remain unverified.
+\paragraph{RQ3.} Both Final cohorts showed associations between observable
+station features and the gain from transfer over target-only training, with the
+same sign in 35 of 52 feature--history cells. A station-selection rule and a
+feature-based retention rule remain unverified.
 
 \section{Contribution and practical guidance}
 The matched replay and paired comparisons distinguish the benefit of
 initialising from a same-city model from the effect of regularising the
-subsequent fit. For settings resembling the UrbanEV Final cohort, the
+subsequent fit. For settings resembling these two cohorts, the
 observed ordering gives priority to evaluating zero-shot Chronos-2 and
 using free fine-tuning as the baseline for any retention experiment. A new
 retention coefficient would need to be selected on development stations.
 
 \section{Future work}
-Follow stations from their opening dates, complete a held-out CHARGED
-evaluation, and assess the stability of coefficient selection across seeds.
+Follow stations from their opening dates, run the CHARGED-to-UrbanEV
+association check, and assess the stability of coefficient selection across seeds.
 Evaluate whether station features can guide source selection on independent
 cohorts. Compare retention-regularised fine-tuning of foundation models under
 the same replay.
