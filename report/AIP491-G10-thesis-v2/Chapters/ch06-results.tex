@@ -104,7 +104,7 @@ and fell to about $0.562$ at $k=28,56$. Scheduling that curve (M9) reduced paire
 median MAE versus M8 through $k=14$. At $k=28,56$, the development curve is flat and M9
 and M8 differ by less than 0.01\% on the paired measure. M9's geometric-mean
 relative MAE remained above M7's at every $k$.
-The paired M8--M10 oracle gap was 0.5--2.9\% across the grid. M10 selects its
+The paired M8--M10 oracle gap was 0.5--2.9\% across the tested grid (see the grid deviation in Section~\ref{sec:r-gates}). M10 selects its
 reference on the Final cohort, so this gap describes the sweep retrospectively.
 
 Transferring the CHARGED development coefficient curve to UrbanEV Final (\Mp{})
@@ -127,7 +127,7 @@ was inconclusive.
 \small
 \caption{Development coefficients recorded in the UrbanEV Final v2 configuration
 (\texttt{e2e-final-urbanev-v2.json}). UrbanEV supplies M8 and the schedule for M9.
-CHARGED supplies \Mp{} and uses development seeds 0 and 1.}
+CHARGED supplies \Mp{} and uses development seeds 0 and 1. With the released seed-2 runs, the CHARGED $\lambda^*(14)$ is 0.316 instead of 0.750 (declared deviation, \href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7584067345}{issue \#148}).}\todo{Recheck CHARGED $\lambda^*(1)$, $\lambda^*(2)$ once seed 2 $k=1,2$ is released.}
 \label{tab:r-urban-lock-curves}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrrrrrr@{}}
@@ -167,6 +167,16 @@ $\lambda=0.01$, therefore gave the lowest error in the tested L2-SP grid at
 every history length (Figure~\ref{fig:r-lambda-curves}). This is a descriptive
 minimum over the Final sweep. The fitted M8 coefficient was chosen on development
 and held fixed for Final.
+
+The tested UrbanEV Final grid ($10^{-2}$ to $10^{6}$) is narrower than its declared
+rule. The rule takes the union of the development bracket decades over both
+datasets, but the UrbanEV lock was made before the CHARGED development runs were
+complete and used UrbanEV brackets only. The CHARGED development brackets reach
+$10^{-5}$, so $\lambda=10^{-5},10^{-4},10^{-3}$ were not evaluated on UrbanEV Final.
+Because the error was lowest at the smallest tested coefficient, the minimum of the
+UrbanEV $\lambda$ curve and the M10 oracle reference are minima over the tested grid
+only, and the M8--M10 gap may be understated. This is a declared deviation
+(\href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7584067345}{issue \#148}); UrbanEV Final was not rerun.
 
 \begin{table}[htbp]
 \centering
