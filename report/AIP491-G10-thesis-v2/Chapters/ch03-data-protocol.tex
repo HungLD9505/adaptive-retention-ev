@@ -22,7 +22,7 @@ y_{s,t}=
 \qquad m_{s,t}=\mathbb{1}[\,y_{s,t}\ \text{valid}\,],
 \label{eq:hourly}
 \end{equation}
-where $x_{s,t,j}$ is the energy in the $j$-th five-minute interval of hour $t$ at station $s$, $y_{s,t}$ the hourly energy in kWh and $m_{s,t}$ the validity mask. CHARGED is already hourly and uses its release validity flag as $m_{s,t}$. Missing hours stay missing: they are never filled with zero or interpolated, they are passed to the networks only through the mask, and they are never scored. Raw archives are not modified; the hourly tables are produced by the team's existing processing pipeline after a re-check \todo{run-ID of the P1 data re-check and archive hash verification status}.
+where $x_{s,t,j}$ is the energy in the $j$-th five-minute interval of hour $t$ at station $s$, $y_{s,t}$ the hourly energy in kWh and $m_{s,t}$ the validity mask. CHARGED is already hourly and uses its release validity flag as $m_{s,t}$. Missing hours stay missing: they are never filled with zero or interpolated, they are passed to the networks only through the mask, and they are never scored. The model runner reads the versioned hourly tables produced by the team's processing pipeline. The data release lists the SHA-256 hashes of the processed archives, and the run manifests record the hashes of the hourly files used.
 
 \section{Exclusion rule}\label{sec:d-exclusion}
 
@@ -45,7 +45,7 @@ Backbone choice and TPE tuning use a fixed hashed subset of dev stations (the \e
 \begin{table}[H]
 \centering
 \scriptsize
-\caption{Stations removed per reason and kept, per dataset and city, from the manifests of runs \texttt{coldstart-20261203T141614Z-557e9e6-s0} (UrbanEV) and \texttt{coldstart-20261203T102851Z-754358d-s1} (CHARGED). The final run recomputes these counts \todo{check that the final run manifest records the same counts}.}
+\caption{Stations removed per reason and kept, per dataset and city, from the manifests of runs \texttt{coldstart-20261203T141614Z-557e9e6-s0} (UrbanEV) and \texttt{coldstart-20261203T102851Z-754358d-s1} (CHARGED). The UrbanEV Final manifest records the same counts. \todo{Compare the CHARGED counts with the CHARGED Final manifest.}}
 \label{tab:d-exclusions}
 \begin{tabular}{llcccccc}
 \toprule
@@ -67,7 +67,7 @@ CHARGED & all & 0 & 1690 & 248 & 0 & 82 & 2260 \\
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Kept stations per role, per dataset and city, from the same manifests as Table~\ref{tab:d-exclusions}. The dev tuning subset is part of the dev stations; its counts come from the tuning run manifests (Table~\ref{tab:r-tuning}). \todo{check that the final run manifest records the same counts}}
+\caption{Kept stations per role, per dataset and city, from the same manifests as Table~\ref{tab:d-exclusions}. The dev tuning subset is part of the dev stations; its counts come from the tuning run manifests (Table~\ref{tab:r-tuning}). The UrbanEV Final manifest confirms the displayed source, development and Final counts.}
 \label{tab:d-roles}
 \begin{tabular}{llcccc}
 \toprule
@@ -139,5 +139,5 @@ For station $s$, the scored cells $E_s$ are the evaluation hours $(d,h)$ whose l
   \item At $T_0$, every row sees only the $k$ days of target history plus calendar inputs. After $T_0$, every row sees the same accumulated labels. Transfer rows additionally see the source stations before $T_0$.
   \item The metric is the MAE relative to each station's own lag-24\,h naive forecast (Section~\ref{sec:s-metric}).
   \item Every row receives the same tuning budget, on dev stations only.
-  \item Contrasts and tests are declared before the final run, and the final run is done once.
+  \item Contrasts and tests are declared before the final run, and each Final cell has one accepted result. UrbanEV seed 3 at $k=56$ was attempted twice under the same configuration and yielded no accepted result (Section~\ref{sec:lim-precision}).
 \end{enumerate}

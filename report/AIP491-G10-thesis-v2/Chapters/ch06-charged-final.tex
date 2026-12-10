@@ -1,0 +1,142 @@
+\section{CHARGED Final}\label{sec:r-charged-final}
+
+The headline evaluation pools AMS, JHB, LOA, MEL and SPO. CHARGED/SZH is
+reported as a separate evaluation unit. The run provenance is documented
+in Appendix~\ref{app:runs}.
+
+\subsection{RQ1: Forecast accuracy and transfer}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Geometric-mean relative MAE on CHARGED Final. The five-city headline and
+CHARGED/SZH are shown separately.}
+\label{tab:r-charged-final-main}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Evaluation unit & Method & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
+\midrule
+\resultrows{Results/charged-final-main}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{Results/charged-final-rq1_rel_mae_vs_k.pdf}
+\caption{Relative MAE across target history lengths on CHARGED Final.}
+\label{fig:r-charged-final-rq1}
+\end{figure}
+
+{\small
+\begin{longtable}{@{}lllrcrrr@{}}
+\caption{RQ1 paired station contrasts on CHARGED Final. Effect, 95\% sign-test interval
+and minimum detectable effect are expressed in percent.}
+\label{tab:r-charged-final-rq1}\\
+\toprule
+Unit & $k$ & Contrast & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
+\midrule
+\endfirsthead
+\toprule
+Unit & $k$ & Contrast & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-final-rq1}
+\end{longtable}
+}
+
+\subsection{RQ2: Fixed and scheduled retention}
+
+\begin{landscape}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Results/charged-final-rq2_rel_mae_vs_lambda.pdf}
+\caption{Geometric-mean relative MAE over the frozen CHARGED Final L2-SP grid.}
+\label{fig:r-charged-final-rq2}
+\end{figure}
+\end{landscape}
+
+{\small
+\begin{longtable}{@{}lllrcrrr@{}}
+\caption{RQ2 paired station contrasts on CHARGED Final. Oracle-gap rows are
+descriptive and are outside the RQ2 Holm family.}
+\label{tab:r-charged-final-rq2}\\
+\toprule
+Unit & $k$ & Contrast & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
+\midrule
+\endfirsthead
+\toprule
+Unit & $k$ & Contrast & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-final-rq2}
+\end{longtable}
+}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{CHARGED Final fixed-grid endpoint checks, descriptive under the analysis plan.}
+\label{tab:r-charged-final-gates}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Unit & $k$ & G1 $p$ (status) & G2 low (CI) & G2 high (CI) & G1 MDE \\
+\midrule
+\resultrows{Results/charged-final-gates}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ3: Which stations gain?}
+
+{\small
+\begin{longtable}{@{}llllrrr@{}}
+\caption{Spearman associations between prefix features and paired station log
+ratios on CHARGED Final, by evaluation unit.}
+\label{tab:r-charged-final-rq3}\\
+\toprule
+Unit & Gain & Feature & $k$ & Stations & $r^{\mathrm S}$ & $p_{\rm Holm}$ \\
+\midrule
+\endfirsthead
+\toprule
+Unit & Gain & Feature & $k$ & Stations & $r^{\mathrm S}$ & $p_{\rm Holm}$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-final-rq3}
+\end{longtable}
+}
+
+\begin{landscape}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Results/charged-final-rq3_charged_k7.pdf}
+\caption{Station-feature associations at $k=7$ in the CHARGED Final five-city
+headline cohort. Negative percentage changes favour the first method.}
+\label{fig:r-charged-final-rq3}
+\end{figure}
+\end{landscape}
+
+\IfFileExists{Results/charged-final-rq3-replication.tex}{%
+{\small
+\begin{longtable}{@{}llllrrrrl@{}}
+\caption{Cross-dataset sign check from development associations to Final.}
+\label{tab:r-charged-final-rq3-replication}\\
+\toprule
+Dev & Gain & Feature & $k$ & Dev $r^{\mathrm S}$ & Final & Final $r^{\mathrm S}$ & $p_{\rm Holm}$ & Same sign \\
+\midrule
+\endfirsthead
+\toprule
+Dev & Gain & Feature & $k$ & Dev $r^{\mathrm S}$ & Final & Final $r^{\mathrm S}$ & $p_{\rm Holm}$ & Same sign \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-final-rq3-replication}
+\end{longtable}
+}%
+}{}

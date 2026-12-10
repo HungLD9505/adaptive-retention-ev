@@ -6,14 +6,14 @@ CHARGED dev provided development evidence. All conclusions below refer to
 the matched forecasting protocol and the evaluated history grid.
 
 \paragraph{RQ1.} Same-city transfer with free fine-tuning reduced MAE relative
-to target-only training wherever both methods were evaluated. Zero-shot
-Chronos-2 led M7 by about 5\% in the paired UrbanEV Final comparison at every
-history length.
+to target-only training wherever both methods were evaluated. M7 had about 5\% higher paired median MAE than
+zero-shot Chronos-2 throughout the UrbanEV Final history grid.
 
 \paragraph{RQ2.} The fixed development-selected L2-SP penalty (M8) did not
 improve on free fine-tuning (M7). The UrbanEV Final sweep found its lowest
 relative MAE at the smallest tested positive $\lambda$ at every history
-length, and G2 failed to reach both endpoints. The short-history paired gains
+length. At the largest coefficient, the descriptive UrbanEV Final difference
+from the frozen model was below 0.001\%. The short-history paired gains
 from using the CHARGED development coefficient curve were small and did
 not extend to the geometric-mean error.
 

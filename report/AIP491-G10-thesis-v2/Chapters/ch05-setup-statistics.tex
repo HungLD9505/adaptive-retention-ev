@@ -14,7 +14,7 @@ Rows without a seed (M1, M2, M11) enter with the same value for every seed. The 
 \mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{\mathrm{M1},s}} .
 \label{eq:rel}
 \end{equation}
-$\mathrm{rel}_{m,s}<1$ means that row $m$ beats yesterday's profile at station $s$. The denominator is out-of-sample: it is M1's error on the same evaluation cells. An in-sample scaling as in the mean absolute scaled error would need a naive error on training data, which does not exist for one or two days of history. Stations with zero naive MAE are excluded (Section~\ref{sec:d-exclusion}), so Eq.~\eqref{eq:rel} is always defined. Each $k$ is evaluated on all $E$ evaluation days, so the metric mixes forecasts made with $k$ days of history and forecasts made after $\tau$ further days have arrived; Chapter~\ref{chap:results} also shows error by evaluation day.
+$\mathrm{rel}_{m,s}<1$ means that row $m$ beats yesterday's profile at station $s$. The denominator is out-of-sample: it is M1's error on the same evaluation cells. An in-sample scaling as in the mean absolute scaled error would need a naive error on training data, which does not exist for one or two days of history. Stations with zero naive MAE are excluded (Section~\ref{sec:d-exclusion}), so Eq.~\eqref{eq:rel} is always defined. Each $k$ is evaluated on all $E$ evaluation days, so the metric mixes forecasts made with $k$ days of history and forecasts made after $\tau$ further days have arrived.
 
 \section{Aggregation}\label{sec:s-aggregation}
 
@@ -23,7 +23,7 @@ For each dataset, $k$ and row, the station ratios are combined with a geometric 
 \mathrm{Rel}_m=\exp\Big(\frac1S\sum_{s=1}^{S}\log\mathrm{rel}_{m,s}\Big).
 \label{eq:gmean}
 \end{equation}
-The geometric mean treats a halving and a doubling of error symmetrically and keeps large stations from dominating. CHARGED is aggregated across all six cities; per-city values are reported as descriptive only, because some cities have few final stations. Absolute station MAE in kWh is kept in the run outputs listed in Appendix~\ref{app:runs}.
+The geometric mean treats a halving and a doubling of error symmetrically and keeps large stations from dominating. The CHARGED headline pools AMS, JHB, LOA, MEL and SPO. CHARGED/SZH has its own table block and Holm families. Per-city values within the five-city pool are descriptive. Absolute station MAE in kWh is kept in the run outputs listed in Appendix~\ref{app:runs}.
 
 \section{Paired effects and tests}\label{sec:s-tests}
 
@@ -35,7 +35,7 @@ Every contrast compares two rows $A$ and $B$ on the same stations. The unit of a
 \end{equation}
 A negative $\ell_s$ means that $A$ has lower error than $B$ at station $s$. Note that $\ell_s=\log\mathrm{rel}_{A,s}-\log\mathrm{rel}_{B,s}$, so no effect below depends on the denominator. Effects are reported as percentage changes $100\,(e^{\hat\Delta}-1)\%$. A contrast is computed only when at least six stations have both rows, the smallest number at which a two-sided sign or signed-rank test can reach $p<0.05$.
 
-\paragraph{Symmetry check and choice of the primary test.} The framework planned the Wilcoxon signed-rank test with the Hodges--Lehmann interval, both of which assume that the $\ell_s$ are symmetric about their centre, and required this assumption to be checked on dev. The check uses the Miao--Gel--Gastwirth test of symmetry about an unknown median~\cite{miao2006symmetry} at level 0.05; its null distribution is derived for a normal parent, so it is an approximate diagnostic. On the development runs it rejected symmetry in 91 of 124 contrasts (analysis run \texttt{analysis-e2e-dev-v2-stats-check}). As declared in the analysis plan, the sign test therefore replaces the signed-rank test everywhere: in all contrasts, in Gate~1 and in the $\lambda$ bracketing of Eq.~\eqref{eq:bracket}. The Hodges--Lehmann estimate and the Wilcoxon test are kept as secondary columns. The symmetry test result is still reported next to every contrast.
+\paragraph{Symmetry check and choice of the primary test.} The framework planned the Wilcoxon signed-rank test with the Hodges--Lehmann interval, both of which assume that the $\ell_s$ are symmetric about their centre, and required this assumption to be checked on dev. The check uses the Miao--Gel--Gastwirth test of symmetry about an unknown median~\cite{miao2006symmetry} at level 0.05; its null distribution is derived for a normal parent, so it is an approximate diagnostic. On the development runs it rejected symmetry in 91 of 124 contrasts (analysis run \texttt{analysis-e2e-dev-v2-stats-check}). The UrbanEV Final diagnostic rejected symmetry in 67 of 83 contrasts. As declared in the analysis plan, the sign test therefore replaces the signed-rank test everywhere: in all contrasts, in Gate~1 and in the $\lambda$ bracketing of Eq.~\eqref{eq:bracket}. The Hodges--Lehmann estimate and the Wilcoxon test are kept as secondary columns. The symmetry test result is still reported next to every contrast.
 
 \paragraph{Primary: sign test.} The effect is the sample median of the $\ell_s$, with the distribution-free order-statistic 95\% interval \TagRef{}~\cite{hollander2014}:
 \begin{equation}
@@ -95,7 +95,7 @@ Within each family the $M$ $p$-values are adjusted with Holm's step-down procedu
 p_{(1)}\le\dots\le p_{(M)}:\quad \text{reject } H_{(i)} \text{ while } p_{(i)}\le\frac{\alpha}{M-i+1}.
 \label{eq:holm}
 \end{equation}
-For RQ1 and RQ2, a family is all declared contrasts of one RQ on one dataset across all $k$, as in the analysis plan and code. For RQ3, a family is the four features for one dataset, one $k$ and one gain \todo{confirm these family definitions with the team before freezing; the framework states ``within each RQ''}. Holm-adjusted $p$-values are reported next to the unadjusted ones. The M8 vs M10 contrast is kept out of the RQ2 family and forms its own family. Because M10 is chosen on the same final stations, its $p$-value is not a valid test; it is reported only to describe the size of the gap to the oracle, is not evidence for RQ2, and does not change the Holm adjustment of the RQ2 contrasts.
+For RQ1 and RQ2, a family is all declared contrasts of one RQ on one dataset across all $k$, as in the analysis plan and code. For RQ3, a family is the four features for one dataset, one $k$ and one gain. Holm-adjusted $p$-values are reported next to the unadjusted ones. The M8 vs M10 contrast is kept out of the RQ2 family and forms its own family. Because M10 is chosen on the same final stations, its $p$-value is not a valid test; it is reported only to describe the size of the gap to the oracle, is not evidence for RQ2, and does not change the Holm adjustment of the RQ2 contrasts.
 
 \section{Minimum detectable effect}\label{sec:s-mde}
 
@@ -113,7 +113,7 @@ Two gates check that the experiment can measure what it claims. They never requi
   \item[Gate 1 (fine-tuning moves the model).] On dev, for each dataset and $k$, the sign test (Eq.~\eqref{eq:sign}) of M5 vs M7 rejects at $\alpha=0.05$. If M5 and M7 cannot be told apart, no retention strength can matter and RQ2 is not answerable at that $k$.
   \item[Gate 2 ($\lambda$ spans frozen to free).] On dev, the bracketing of Eq.~\eqref{eq:bracket} reaches both endpoints for every seed. The retention distance $r$ of Eq.~\eqref{eq:distance} is reported across the probed grid to check that it falls from M7 towards M5; it is not part of the pass rule.
 \end{description}
-Gate results are reported in Chapter~\ref{chap:results}. A failed gate is reported as such; the affected contrasts are still reported but marked.
+Development gate outcomes are reported in Section~\ref{sec:r-gates}. A failed endpoint is recorded with its outermost probed decade as fallback under \href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7583864044}{the lead decision in issue \#148}. Final comparisons at the fixed grid endpoints are descriptive diagnostics.
 
 \section{RQ3: per-station analysis}\label{sec:s-rq3}
 
@@ -131,7 +131,7 @@ Four station features are computed only from the station's $k$ prefix days, so t
 z_s=\text{share of zero hours},\qquad \rho_s=\mathrm{corr}\big(\bar{\mathbf p}_s,\ \bar{\mathbf p}_{\src}\big).
 \label{eq:features}
 \end{equation}
-$\mu_s$ and $\sigma_s$ are the mean and standard deviation of the valid hourly values in the prefix, $z_s$ is the fraction of valid prefix hours equal to zero, $\bar{\mathbf p}_s\in\mathbb R^{24}$ is the station's mean value per hour of day over the prefix, and $\bar{\mathbf p}_{\src}$ is the same profile averaged over source stations from the same city before $T_0$, each scaled by Eq.~\eqref{eq:scale}. The implementation uses Spearman's rank correlation for $\rho_s$, which is unaffected by the different scales of the two profiles \todo{confirm that Spearman for $\rho_s$ is accepted as the framework's ``corr''}. With $k=1$ the CV and profile features rest on 24 values and are noisy; this is a property of the deployment setting, not something to correct.
+$\mu_s$ and $\sigma_s$ are the mean and standard deviation of the valid hourly values in the prefix, $z_s$ is the fraction of valid prefix hours equal to zero, $\bar{\mathbf p}_s\in\mathbb R^{24}$ is the station's mean value per hour of day over the prefix, and $\bar{\mathbf p}_{\src}$ is the same profile averaged over source stations from the same city before $T_0$, each scaled by Eq.~\eqref{eq:scale}. The implementation uses Spearman's rank correlation for $\rho_s$, which is unaffected by the different scales of the two profiles. With $k=1$ the CV and profile features rest on 24 values and are noisy; this is a property of the deployment setting, not something to correct.
 
 For each dataset, $k$ and gain, the association of each feature $f\in\{\mu,\mathrm{CV},z,\rho\}$ with the gain is measured by Spearman's rank correlation $r^{\mathrm S}_f=\mathrm{Spearman}(f_s,\ell_s)$~\cite{spearman1904}, with Holm adjustment across the four features. Stations are then split into tertiles of the feature, and the gains of the top and bottom tertiles are compared with the Wilcoxon rank-sum test~\cite{wilcoxon1945}. Correlations are computed only with at least ten stations. A feature counts as a candidate rule only if it is significant on one dataset's dev stations \emph{and} shows the same sign on the other dataset's final stations.
 The check combines two analyses: the dev analysis of dataset A supplies the features that are Holm-significant, and the final analysis supplies the Spearman sign on dataset B (\texttt{coldstart\_analyze --rq3-dev}, output \texttt{rq3\_replication.csv}). The same-sign column inside a single analysis is descriptive only.
@@ -151,7 +151,7 @@ development stations.
 
 \section{Compute}\label{sec:s-compute}
 
-The completed UrbanEV Final runs used Tesla T4 GPUs on Kaggle and Colab.
+The completed UrbanEV Final runs used Tesla T4 GPUs. The manifests record PyTorch \texttt{2.11.0+cu130} with Python \texttt{3.13.16} for 17 runs and PyTorch \texttt{2.14.1+cu130} with Python \texttt{3.13.18} for 12 runs.
 The run manifests record elapsed time and device. The run index in
 Appendix~\ref{app:runs} identifies the artifacts used for this evaluation.
 The full history grid and held-out station cohort were retained, with the

@@ -5,19 +5,22 @@
 \paragraph{RQ1.} On UrbanEV Final, transferring from the same city and freely
 fine-tuning (M7) improved on the target-only model wherever M3 was available.
 The paired advantage narrowed as more target history became available. Chronos-2
-was the strongest forecast in the comparison and led M7 by about 5\% on the
-paired station measure throughout the tested history range. This ordering also
+was the strongest forecast in the comparison. M7 had about 5\% higher paired
+median MAE than Chronos-2 throughout the tested history range. This ordering also
 appeared in the CHARGED development comparison.
 
 \paragraph{RQ2.} Fixed L2-SP (M8) did not improve on free fine-tuning (M7).
 M9 recovered some of M8's loss at short histories. The minimum of the UrbanEV
 Final geometric-mean error curve was at the weakest tested positive penalty
-at every $k$, while G2 failed to establish both endpoints of the sweep. A
+at every $k$. At the high end, the descriptive Final confidence intervals excluded
+zero despite a difference below 0.001\% compared with M5. A
 post hoc minimum on a held-out cohort gives a direction for future development
 experiments. It cannot serve as a development-selected coefficient for this Final run.
 The transferred coefficient (\Mp{}) showed a small paired benefit at short
 histories alongside higher geometric-mean relative MAE, illustrating that the
 typical station effect and the cohort geometric mean answer different questions.
+The absence of an UrbanEV Final M8 advantage over M7 differs from the paired M8 advantage
+in CHARGED/SZH development at $k\leq28$, a cohort excluded from CHARGED coefficient selection.
 
 \paragraph{RQ3.} The UrbanEV Final associations suggest that prefix variability,
 sparsity and agreement with the source profile can help describe the size of
@@ -45,16 +48,16 @@ a scored cell. The same error occurred on an unchanged rerun. The Final analysis
 exception permits exactly this missing seed--history combination. The $k=56$
 estimates therefore use four seeds, and the other lengths use five. The failure
 could be related to conditions that also affect error, so the four-seed estimate
-is conditional on successful completion. The completed UrbanEV Final manifests
-record NVIDIA Tesla T4 GPUs. The experiment does not isolate numerical precision
-as a cause.
+is conditional on successful completion. The completed UrbanEV Final manifests record NVIDIA Tesla T4 GPUs and two
+PyTorch and Python stacks (Section~\ref{sec:s-compute}). Seeds are distributed unevenly
+across the stacks. The experiment does not isolate numerical precision as a cause.
 
 \subsection{Development evidence and selection noise}\label{sec:lim-dev}
 CHARGED is development evidence. The CHARGED $\lambda^*(k)$ curve used for
 UrbanEV Final \Mp{} was computed from two development seeds, excluding
 CHARGED/SZH. This limits the evidence about the stability of that curve.
-The prescribed cross-dataset RQ3 sign check remains unverified. G2's failure
-limits the claim that the tested grid spanned both intended endpoints.
+The prescribed cross-dataset RQ3 sign check remains unverified. Some development
+endpoints failed the formal CI criterion. The lock retained the fallback decades under \href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7583864044}{the lead decision in issue \#148}.
 The Final minimum describes the tested grid. There is no completed
 seed-count or grid-density sensitivity analysis among the supplied outputs.
 

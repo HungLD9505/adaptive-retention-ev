@@ -8,11 +8,11 @@ summarised with station-relative mean absolute error (MAE) and paired
 sign tests with Holm adjustment.
 
 On UrbanEV Final, free fine-tuning (M7) improved on target-only training
-where both were evaluated. Zero-shot Chronos-2 achieved about 5\% lower
-MAE than M7 on the paired station comparison. Fixed L2-SP (M8) did not
+where both were evaluated. M7 had about 5\% higher paired median
+MAE than zero-shot Chronos-2. Fixed L2-SP (M8) did not
 improve on M7. The smallest tested positive retention coefficient gave
-the lowest relative MAE in the sweep at each history length, and the
-G2 endpoint criteria were not jointly met. Prefix characteristics
+the lowest relative MAE in the sweep at each history length, and the descriptive endpoint check had
+a high-end difference below 0.001\% relative to M5. Prefix characteristics
 were associated with the gain from transfer over target-only training.
 A cross-dataset station-selection rule remains unverified.
 
