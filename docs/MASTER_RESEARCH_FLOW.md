@@ -296,7 +296,8 @@ Each contrast is computed at every $k$ and for each dataset.
 
 Gates check that the experiment can measure what it claims. They never require a method to win.
 - **Gate 1:** M5 and M7 differ on dev, so fine-tuning moves the model.
-- **Gate 2:** λ bracketing reaches both endpoints, checked with $r$.
+- **Gate 2:** λ bracketing (Eq. 9) reaches both endpoints on dev. A decade $10^j$ reaches an endpoint when the 95% CI of the primary paired test (sign test, Eq. 18) on per-station $\log(\mathrm{MAE}_{10^j}/\mathrm{MAE}_{\mathrm{ref}})$ contains 0, with ref = M7 for the low (free) endpoint and ref = M5 for the high (frozen) endpoint. A missing endpoint extends the start range one decade at a time, up to the configured number of extensions. An endpoint still missing then falls back to the outermost probed decade, and the run records Gate 2 as failed. The retention distance $r$ is reported as a separate diagnostic and does not decide Gate 2.
+  - Failed endpoint (lead decision, 2026-12-10): a Gate 2 failure does not block acceptance of a dev run that passes its run checks, nor the lock. The Final λ grid uses the recorded $j_{lo}$ and $j_{hi}$, fallbacks included (`lambda_grid_source` in the locked config, built by `tools/coldstart_lock.py`). The failure stays visible as a finding in the dev and Final reports.
 
 ---
 
@@ -339,7 +340,7 @@ GPU time comes from Kaggle (about 30 GPU-h per week for each team member's own a
 
 Total is about 30–50 GPU-h. Each part is saved under its own run ID.
 
-Start Final only after the reviewed lock merges. Score UrbanEV and CHARGED with seeds 0–4, the full $k$ grid $\{1,2,4,7,14,28,56\}$ and every station in the frozen Final cohort, including CHARGED-SZH for separate reporting. Follow the job board in [#148](https://github.com/HungLD9505/adaptive-retention-ev/issues/148) for execution and acceptance.
+Start Final only after every dev row is accepted and λ is locked. The pushed lock commit is then tagged; in practice one tag per dataset (`coldstart-final-urbanev-v2` exists, `coldstart-final-charged-v1` is planned), and tags are never moved. Final jobs start after the `Final ready` post with the tag hash and notebook folder. The lead override of 2026-12-08 in [#148](https://github.com/HungLD9505/adaptive-retention-ev/issues/148) allows this before the lock PR merges. Each Final job includes M9 from the locked $\lambda^*(k)$; there is no separate Final M9 job (`--m9-from` is for dev runs only). Score UrbanEV and CHARGED with seeds 0–4, the full $k$ grid $\{1,2,4,7,14,28,56\}$ and every station in the frozen Final cohort, including CHARGED-SZH for separate reporting. Follow the job board in [#148](https://github.com/HungLD9505/adaptive-retention-ev/issues/148) for execution and acceptance.
 
 If an infrastructure failure interrupts a job, retry only its affected board rows under the same Final lock and pinned code after recording the reason and failed run ID. Preserve the failed attempt and record both attempts in the run index.
 
@@ -358,7 +359,7 @@ Each phase gets its own issue, a branch from `dev`, and a PR into `dev`.
 - [ ] **P2 Foundations.** Naive rows, Chronos-2 zero-shot, a cost benchmark, batched training, backbone choice, TPE.
   - Acceptance: Gate 1 passes and the cost estimate is re-measured.
 - [ ] **P3–P5 Dev runs.** RQ1 curves, the λ procedure, M9, M8′, and RQ3 features.
-  - Acceptance: Gate 2 passes, and config and analysis plan are frozen.
+  - Acceptance: every dev run passes its run checks, the Gate 2 outcome (passed, or failed with fallback endpoints) is recorded per dataset, seed and $k$ as defined in Section 8, and config and analysis plan are frozen.
 - [ ] **P6 Final.** Execute the locked Final design in Section 11.
   - Acceptance: every declared Final job passes the run checks, the analysis uses those accepted outputs, and every declared contrast is reported, including nulls.
 - [ ] **P7 Writing.** Thesis in the order gap, RQ, data, method, results, plus an 8-page paper.
