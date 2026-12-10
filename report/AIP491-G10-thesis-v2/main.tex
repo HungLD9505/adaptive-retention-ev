@@ -14,8 +14,9 @@
 \onehalfspacing
 
 % ---------- Figures, Tables, Math ----------
-\usepackage{graphicx}
-\usepackage{booktabs}
+\usepackage{graphicx,pdflscape}
+\usepackage{booktabs,longtable}
+\setcounter{LTchunksize}{100}
 \usepackage{tabularx}
 \usepackage{float}
 \usepackage{amsmath, amssymb, bm}
@@ -27,6 +28,11 @@
 
 \setlist[itemize]{nosep,leftmargin=*}    % compact lists inside cells
 \newcolumntype{R}[1]{>{\RaggedLeft\arraybackslash}p{#1}} % right + top aligned column
+% Expand generated row fragments inside tabular and longtable alignments.
+\makeatletter
+\newcommand{\resultrows}[1]{\@@input #1.tex }
+\makeatother
+
 \setlength{\arrayrulewidth}{0.4pt}       % border thickness (adjust if needed)
 \renewcommand{\arraystretch}{1.05}       % row height (optional)
 

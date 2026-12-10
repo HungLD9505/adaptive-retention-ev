@@ -1,22 +1,38 @@
 \chapter{Conclusion}\label{chap:conclusion}
 
-% Skeleton. Fill only after the final run; every claim must trace to a run ID.
+This thesis compared day-ahead hourly EV charging forecasts under restricted
+target history. The main evaluation used 261 held-out UrbanEV Final stations.
+CHARGED dev provided development evidence. All conclusions below refer to
+the matched forecasting protocol and the evaluated history grid.
 
-\section{Summary}
-This thesis studied day-ahead forecasting of hourly charging energy at EV stations with 1 to 56 days of their own history. It compared seasonal naive forecasts, a target-only network, transfer from same-city stations with and without retention towards the source model, a data-adaptive retention schedule and the zero-shot Chronos-2 foundation model, all on the same stations, days and metric, on UrbanEV and CHARGED. Choices were made on development stations, and the final run was done once on a locked configuration \todo{confirm after the final run, with run IDs}.
+\paragraph{RQ1.} Same-city transfer with free fine-tuning reduced MAE relative
+to target-only training wherever both methods were evaluated. Zero-shot
+Chronos-2 led M7 by about 5\% in the paired UrbanEV Final comparison at every
+history length.
 
-\todo{One paragraph per RQ with the main finding, its range of $k$ and its strength of evidence, including null or negative answers.}
+\paragraph{RQ2.} The fixed development-selected L2-SP penalty (M8) did not
+improve on free fine-tuning (M7). The UrbanEV Final sweep found its lowest
+relative MAE at the smallest tested positive $\lambda$ at every history
+length, and G2 failed to reach both endpoints. The short-history paired gains
+from using the CHARGED development coefficient curve were small and did
+not extend to the geometric-mean error.
 
-\section{Contribution}
-\todo{Restate the four contributions of Section~\ref{sec:contribution} in the light of the results, without claiming more than the final contrasts support.}
+\paragraph{RQ3.} UrbanEV Final showed associations between observable station
+features and the gain from transfer over target-only training. A
+cross-dataset station-selection rule and a feature-based retention rule
+remain unverified.
 
-\section{Practical guidance}
-\todo{If supported by the results: what an operator of a new station should do at each history length (use seasonal naive, transfer, Chronos-2; which $\lambda$), and for which stations (RQ3 rule). If not supported, say so.}
+\section{Contribution and practical guidance}
+The matched replay and paired comparisons distinguish the benefit of
+initialising from a same-city model from the effect of regularising the
+subsequent fit. For settings resembling the UrbanEV Final cohort, the
+observed ordering gives priority to evaluating zero-shot Chronos-2 and
+using free fine-tuning as the baseline for any retention experiment. A new
+retention coefficient would need to be selected on development stations.
 
 \section{Future work}
-\begin{itemize}
-  \item Retention-regularised fine-tuning of time-series foundation models such as Chronos-2, using the same protocol.
-  \item Stations followed from their actual opening date, rather than a simulated short history.
-  \item Source selection by station similarity, and probabilistic forecasts.
-  \item \todo{Items arising from the final results and limitations.}
-\end{itemize}
+Follow stations from their opening dates, complete a held-out CHARGED
+evaluation, and assess the stability of coefficient selection across seeds.
+Evaluate whether station features can guide source selection on independent
+cohorts. Compare retention-regularised fine-tuning of foundation models under
+the same replay.

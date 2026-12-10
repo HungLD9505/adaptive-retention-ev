@@ -39,9 +39,11 @@ A negative $\ell_s$ means that $A$ has lower error than $B$ at station $s$. Note
 
 \paragraph{Primary: sign test.} The effect is the sample median of the $\ell_s$, with the distribution-free order-statistic 95\% interval \TagRef{}~\cite{hollander2014}:
 \begin{equation}
-\hat\Delta_{A,B}=\operatorname{median}_s\ \ell_s,\qquad
-\mathrm{CI}_{95}(\Delta_{A,B})=\big[\,\ell_{(d)},\ \ell_{(S+1-d)}\,\big],\qquad
-d=\max\big\{j\ge 1:\ \Pr(B\le j-1)\le\tfrac{\alpha}{2}\big\},
+\begin{aligned}
+\hat\Delta_{A,B}&=\operatorname{median}_s\ \ell_s, \\
+\mathrm{CI}_{95}(\Delta_{A,B})&=\big[\,\ell_{(d)},\ \ell_{(S+1-d)}\,\big], \\
+d&=\max\big\{j\ge 1:\ \Pr(B\le j-1)\le\tfrac{\alpha}{2}\big\},
+\end{aligned}
 \label{eq:sign-ci}
 \end{equation}
 where $\ell_{(1)}\le\dots\le\ell_{(S)}$ are the ordered log ratios, $B\sim\mathrm{Bin}(S,\tfrac12)$ and $\alpha=0.05$. The test of $H_0$: median $\ell_s=0$ is the two-sided sign test,
@@ -117,8 +119,10 @@ Gate results are reported in Chapter~\ref{chap:results}. A failed gate is report
 
 RQ3 asks which stations gain. For each station, two gains are defined, with $\ell<0$ meaning a gain:
 \begin{equation}
-\ell^{\mathrm{TL}}_s=\log\frac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}\ \ \text{(transfer vs target-only)},\qquad
-\ell^{\mathrm{RT}}_s=\log\frac{\mathrm{MAE}_{\mathrm{M8},s}}{\mathrm{MAE}_{\mathrm{M7},s}}\ \ \text{(retention vs free fine-tuning)}.
+\begin{aligned}
+\ell^{\mathrm{TL}}_s&=\log\frac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}\ \ \text{(transfer vs target-only)}, \\
+\ell^{\mathrm{RT}}_s&=\log\frac{\mathrm{MAE}_{\mathrm{M8},s}}{\mathrm{MAE}_{\mathrm{M7},s}}\ \ \text{(retention vs free fine-tuning)}.
+\end{aligned}
 \label{eq:gains}
 \end{equation}
 Four station features are computed only from the station's $k$ prefix days, so that they would be available at deployment \TagOurs:
@@ -127,7 +131,7 @@ Four station features are computed only from the station's $k$ prefix days, so t
 z_s=\text{share of zero hours},\qquad \rho_s=\mathrm{corr}\big(\bar{\mathbf p}_s,\ \bar{\mathbf p}_{\src}\big).
 \label{eq:features}
 \end{equation}
-$\mu_s$ and $\sigma_s$ are the mean and standard deviation of the valid hourly values in the prefix, $z_s$ is the fraction of valid prefix hours equal to zero, $\bar{\mathbf p}_s\in\mathbb R^{24}$ is the station's mean value per hour of day over the prefix, and $\bar{\mathbf p}_{\src}$ is the same profile averaged over all source stations of the dataset before $T_0$, each scaled by Eq.~\eqref{eq:scale}. The implementation uses Spearman's rank correlation for $\rho_s$, which is unaffected by the different scales of the two profiles \todo{confirm that Spearman for $\rho_s$ is accepted as the framework's ``corr''}. With $k=1$ the CV and profile features rest on 24 values and are noisy; this is a property of the deployment setting, not something to correct.
+$\mu_s$ and $\sigma_s$ are the mean and standard deviation of the valid hourly values in the prefix, $z_s$ is the fraction of valid prefix hours equal to zero, $\bar{\mathbf p}_s\in\mathbb R^{24}$ is the station's mean value per hour of day over the prefix, and $\bar{\mathbf p}_{\src}$ is the same profile averaged over source stations from the same city before $T_0$, each scaled by Eq.~\eqref{eq:scale}. The implementation uses Spearman's rank correlation for $\rho_s$, which is unaffected by the different scales of the two profiles \todo{confirm that Spearman for $\rho_s$ is accepted as the framework's ``corr''}. With $k=1$ the CV and profile features rest on 24 values and are noisy; this is a property of the deployment setting, not something to correct.
 
 For each dataset, $k$ and gain, the association of each feature $f\in\{\mu,\mathrm{CV},z,\rho\}$ with the gain is measured by Spearman's rank correlation $r^{\mathrm S}_f=\mathrm{Spearman}(f_s,\ell_s)$~\cite{spearman1904}, with Holm adjustment across the four features. Stations are then split into tertiles of the feature, and the gains of the top and bottom tertiles are compared with the Wilcoxon rank-sum test~\cite{wilcoxon1945}. Correlations are computed only with at least ten stations. A feature counts as a candidate rule only if it is significant on one dataset's dev stations \emph{and} shows the same sign on the other dataset's final stations.
 The check combines two analyses: the dev analysis of dataset A supplies the features that are Holm-significant, and the final analysis supplies the Spearman sign on dataset B (\texttt{coldstart\_analyze --rq3-dev}, output \texttt{rq3\_replication.csv}). The same-sign column inside a single analysis is descriptive only.
@@ -135,30 +139,20 @@ This cross-dataset sign check is the RQ3 analogue of row \Mp. No feature is requ
 
 \section{Development and final runs}\label{sec:s-devfinal}
 
-Every choice is made on dev stations: the backbone, the TPE settings, $\lambda^*(k)$, the M9 schedule, the symmetry check and the analysis code. These are then frozen and recorded with a run ID. The backbone and the TPE settings were frozen in \texttt{configs/coldstart/tuned-settings-v1.json} at commit 557e9e6 (Table~\ref{tab:r-tuning}); $\lambda^*(k)$ and the final $\lambda$ grid are written into the final configuration before it is locked \todo{locked final configuration: lock file, commit}. Freezing is enforced by a lock file that records the SHA-256 of the final configuration, of the written analysis plan, of the analysis code and of the files they reference. The final run refuses to start if any of these differs from the lock, and it refuses a (dataset, seed) that already has a final run in the same output directory. The final run executes once on final stations with the frozen configuration. Nothing is changed after seeing final results. If a bug is found after the final run, it is reported together with both the original and the corrected numbers. Every declared contrast is reported, including null results. Dev results are used only for the choices above and for orientation; no dev number is reported as evidence for an RQ.
-
-The final run uses five seeds for the neural rows, and the development run that selects $\lambda^*(k)$ uses three \TagOurs{} (a compute budget). A sensitivity check on dev compares 3 against 5 seeds and 4 against 8 grid points per decade; any change in conclusions is reported as a limitation \todo{sensitivity results, run IDs}.
+Backbones, TPE settings, $\lambda^*(k)$ and the M9 schedule were
+selected on development stations. UrbanEV Final used the v2 tuning settings
+(Table~\ref{tab:r-tuning}) and the lock documented in Appendix~\ref{app:runs}.
+The lock records the identity of the configuration, analysis plan and
+analysis code. The UrbanEV development curve used three seeds and the
+CHARGED curve used by \Mp{} used two. The UrbanEV Final design specifies
+five seeds; exactly one seed--history combination is missing from the
+analysis (Chapter~\ref{chap:results}). CHARGED performance is reported on
+development stations.
 
 \section{Compute}\label{sec:s-compute}
 
-Runs use free-tier GPUs on Kaggle and Google Colab, with some runs on an Apple laptop GPU (MPS backend). Each part of the experiment is saved under its own run ID with its configuration, input hashes, code version, device and runtime (Appendix~\ref{app:runs}). Table~\ref{tab:s-compute} records the measured cost.
-
-\begin{table}[H]
-\centering
-\caption{Measured compute per part of the experiment.}
-\label{tab:s-compute}
-\begin{tabular}{lll}
-\toprule
-Part & Device(s) & GPU-hours \\
-\midrule
-Source pretraining & \todo{run-ID} & \todo{run-ID} \\
-TPE tuning (dev tuning subset) & CUDA GPU on Colab (model not recorded) & 2.61 (the 8 runs of Table~\ref{tab:r-tuning}; superseded tuning runs not counted) \\
-Dev $\lambda$ selection (all dev stations; bracketing and grid) & Tesla T4 (UrbanEV, 3 seeds) & 3.00 (UrbanEV; includes source pretraining and M11) \todo{CHARGED} \\
-Final run, neural rows & \todo{run-ID} & \todo{run-ID} \\
-Chronos-2 zero-shot & \todo{run-ID} & \todo{run-ID} \\
-RQ3 analysis & CPU & \todo{run-ID} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-If the measured cost exceeds the available budget, the experiment is reduced in this order, and every reduction is declared: five seeds to three; the $k$ grid to $\{1,2,7,28,56\}$; a final subset sized by the MDE of Eq.~\eqref{eq:mde} \todo{state whether any reduction was applied}.
+The completed UrbanEV Final runs used Tesla T4 GPUs on Kaggle and Colab.
+The run manifests record elapsed time and device. The run index in
+Appendix~\ref{app:runs} identifies the artifacts used for this evaluation.
+The full history grid and held-out station cohort were retained, with the
+single missing seed--history combination documented in Chapter~\ref{chap:results}.

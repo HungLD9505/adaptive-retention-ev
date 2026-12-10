@@ -1,28 +1,92 @@
 \chapter{Run Index}\label{app:runs}
 
-Every number in Chapter~\ref{chap:results} traces to one of the runs below. Each run directory holds its configuration and its SHA-256, the code commit and a dirty flag, the runtime (Python and PyTorch versions, device, GPU name, seconds), the SHA-256 of every input file, the cohort counts per city and reason, $\lambda^*(k)$ and the pretraining loss curve. Runs are never overwritten.
+\section{UrbanEV Final}
 
-\begin{table}[H]
-\centering
-\footnotesize
-\caption{Runs used in this thesis.}
-\label{tab:b-runs}
-\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.22\linewidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.17\linewidth} >{\raggedright\arraybackslash}p{0.1\linewidth}}
-\toprule
-Purpose & Run ID & Commit & Device \\
+The \href{https://github.com/HungLD9505/adaptive-retention-ev/releases/tag/runs-final-urbanev-v1}{UrbanEV Final run release}
+contains completed artifacts. The analysis used the v2 lock
+\texttt{configs/coldstart/locks/e2e-final-urbanev-v2.lock.json}
+and commit \texttt{9ee8004}. The table lists the manifests named in
+\texttt{final-all/analysis/report.md}. The failure of seed 3 at $k=56$ and
+its unchanged rerun are recorded in
+\href{https://github.com/HungLD9505/adaptive-retention-ev/issues/148\#issuecomment-7577770758}{issue \#148}.
+The analysis wrapper \texttt{analyze\_one\_missing\_cell.py} permits exactly the
+missing combination \texttt{(urbanev, 3, 56)}.
+
+{\small
+\begin{longtable}{@{}ll@{}}
+\caption{UrbanEV Final analyzed run IDs.}\\
+\toprule Run ID & GPU \\
 \midrule
-Data re-check and split (P1) & \todo{run-ID} & \todo{} & -- \\
-Backbone choice and TPE tuning (dev) & The 8 runs of Table~\ref{tab:r-tuning}; selection in \texttt{configs/coldstart/tuned-settings-v1.json} & 86bb4ca (M7), 5fe005e (UrbanEV M3), 23c9700 (CHARGED M3); selection 557e9e6 & CUDA (Colab) \\
-$\lambda$ selection and M9 schedule (dev), UrbanEV & \texttt{coldstart-20261203T141614Z-557e9e6-s0}, \texttt{coldstart-20261203T142013Z-557e9e6-s1}, \texttt{coldstart-20261203T141730Z-557e9e6-s2} & 557e9e6 & Tesla T4 \\
-Dev analysis, UrbanEV & \texttt{analysis-dev-v3-urbanev} & \todo{} & CPU \\
-$\lambda$ selection and M9 schedule (dev), CHARGED & \todo{run-ID (dev-v3 in progress)} & \todo{} & \todo{} \\
-Cohort counts, CHARGED (earlier dev configuration) & \texttt{coldstart-20261203T102851Z-754358d-s1} & 754358d & Tesla T4 \\
-Symmetry check (earlier dev configuration) & \texttt{analysis-e2e-dev-v2-stats-check} over \texttt{coldstart-20261203T102851Z-754358d-s1}, \texttt{coldstart-20261203T104029Z-2bc465e-s0}, \texttt{coldstart-20261203T104120Z-2bc465e-s0}, \texttt{coldstart-20261203T104353Z-7365cc6-s2} & 754358d, 2bc465e, 7365cc6 & Tesla T4; MPS (one run) \\
-Cross-dataset $\lambda^*(k)$ for \Mp{} (dev) & \todo{run-ID} & \todo{} & \todo{} \\
-Frozen configuration & \todo{run-ID} & \todo{} & -- \\
-Final run, UrbanEV & \todo{run-ID} & \todo{} & \todo{} \\
-Final run, CHARGED & \todo{run-ID} & \todo{} & \todo{} \\
-Final analysis & \todo{run-ID} & \todo{} & CPU \\
+\endfirsthead
+\toprule Run ID & GPU \\
+\midrule
+\endhead
 \bottomrule
-\end{tabularx}
+\endfoot
+\resultrows{Results/urbanev-final-run-index}
+\end{longtable}
+}
+
+\section{Development}
+
+The CHARGED dev-v4 readback uses the artifacts named in its analysis report.
+The coefficient provenance tables list the inputs to the v2 Final
+configuration's development coefficient curves.
+The CHARGED curve was used on UrbanEV by \Mp{}.
+
+{\small
+\begin{longtable}{@{}ll@{}}
+\caption{CHARGED development readback run IDs.}\\
+\toprule Run ID & GPU \\
+\midrule
+\endfirsthead
+\toprule Run ID & GPU \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-dev-run-index}
+\end{longtable}
+
+\begin{longtable}{@{}l@{}}
+\caption{UrbanEV development inputs to the locked coefficient curve.}\\
+\toprule Run ID \\
+\midrule
+\endfirsthead
+\toprule Run ID \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/urbanev-dev-lambda-runs}
+\end{longtable}
+
+\begin{longtable}{@{}l@{}}
+\caption{CHARGED development inputs to the locked \Mp{} coefficient curve.}\\
+\toprule Run ID \\
+\midrule
+\endfirsthead
+\toprule Run ID \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\resultrows{Results/charged-dev-lambda-runs}
+\end{longtable}
+}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{TPE development tuning inputs to \texttt{tuned-settings-v2.json}.
+The objective is mean log relative MAE across the tuning stations and
+history lengths in the tuning run.}
+\label{tab:r-tuning}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Dataset & Row & Backbone & Objective & Run ID \\
+\midrule
+\resultrows{Results/tuning-v2-runs}
+\bottomrule
+\end{tabular}
 \end{table}

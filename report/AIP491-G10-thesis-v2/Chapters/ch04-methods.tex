@@ -69,7 +69,7 @@ for $t=1,\dots,24$ with $\mathbf h_0=\mathbf 0$. Here $\mathbf u_t$ is the updat
 
 The LSTM uses the standard input, forget, cell and output gates with the PyTorch gate order and two bias vectors; its feature is the final hidden state. For DLinear, the energy channel of the window is split into a trend, a centred moving average with replicate padding, and a seasonal remainder; each passes through its own $24\times 24$ linear map and the two outputs are summed~\cite{zeng2023dlinear}. Zeng et al.\ use a moving-average kernel of 25, longer than the 24-step input here, so a kernel of 5 is used \TagOurs. The DLinear feature is this 24-dimensional output concatenated with the 24-step mask.
 
-The backbone is selected once per dataset by TPE tuning of row M7 on the dev tuning subset (Section~\ref{sec:m-tpe}) and then fixed for all transfer rows and M3. The criterion is the lowest best TPE objective, with the tie rule of Section~\ref{sec:m-tpe} and a tolerance of 0. DLinear was chosen for UrbanEV and the GRU for CHARGED (Table~\ref{tab:r-tuning}; settings file \texttt{configs/coldstart/tuned-settings-v1.json}, commit 557e9e6). The $\lambda$ selection is run only for the chosen backbone.
+The backbone is selected once per dataset by TPE tuning of row M7 on the dev tuning subset (Section~\ref{sec:m-tpe}) and then fixed for all transfer rows and M3. The criterion is the lowest best TPE objective, with the tie rule of Section~\ref{sec:m-tpe} and a tolerance of 0. DLinear was chosen for UrbanEV and the GRU for CHARGED (Table~\ref{tab:r-tuning}; settings file \texttt{tuned-settings-v2.json}). The $\lambda$ selection is run only for the chosen backbone.
 
 \section{Multi-output head and naive forecasts}\label{sec:m-head}
 
@@ -94,7 +94,7 @@ y_{s,d-1,h}, & \text{otherwise}.
 
 \section{Training}\label{sec:m-training}
 
-\paragraph{Source pretraining.} For each dataset and backbone, one shared model is trained on all source stations, using only data before $T_0$. Each step draws a minibatch of (station, window start) pairs uniformly at random and minimises the mean absolute error of the scaled forecast over the valid target cells, with Adam~\cite{kingma2015} \TagRef. No penalty is used. The result is $\theta_\src$.
+\paragraph{Source pretraining.} For each dataset, backbone and seed, a separate source model is trained per city on its source stations, using only data before $T_0$. A target station uses its own city's source model. Training minimises the mean absolute error of the scaled forecast over the valid target cells, with Adam~\cite{kingma2015} \TagRef. No penalty is used. The result is $\theta_\src$.
 
 \paragraph{Target fine-tuning with L2-SP.} A transferred target model starts at $\theta_\src$ and minimises \TagRef{}~\cite{li2018}
 \begin{equation}
