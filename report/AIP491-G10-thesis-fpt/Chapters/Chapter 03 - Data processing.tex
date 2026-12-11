@@ -174,6 +174,7 @@ training pairs at $T_0$. With only one day there is no pair at all, so a model t
 
 \begin{figure}[H]
 \centering
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
   font=\small,
   lane/.style={anchor=east},
@@ -206,7 +207,7 @@ training pairs at $T_0$. With only one day there is no pair at all, so a model t
   \draw[<->] (\T,-4.6) -- (\R,-4.6) node[midway, below] {evaluation period};
   \node[align=center, anchor=north, font=\footnotesize] at ({(\T+\R)/2},-5.15)
     {each day: update on all data so far $\rightarrow$\\forecast the next day $\rightarrow$ score};
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption[Use of stations and time periods in the experiment]{How data are used. Source stations contribute only data before the cut date $T_0$. Development and test stations act as new stations: they start with only the last $k$ days before $T_0$ and are then replayed day by day over the evaluation period.}
 \label{fig:data-timeline}
 \end{figure}
