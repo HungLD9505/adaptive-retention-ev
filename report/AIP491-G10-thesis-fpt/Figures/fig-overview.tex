@@ -1,0 +1,33 @@
+\begin{tikzpicture}[
+  font=\small, >={Stealth[length=2.2mm]}, every node/.append style={execute at begin node=\setstretch{1.0}},
+  box/.style={draw=#1!70!black, fill=#1!8, rounded corners=4pt, align=center,
+              text width=3.4cm, minimum height=2.6cm, inner sep=4pt, line width=0.7pt},
+  lbl/.style={font=\footnotesize, align=center, text=black!80},
+  arr/.style={->, line width=0.9pt, draw=black!70}]
+\node[box=blue] (src) at (0,0) {\textbf{Source stations}\\[3pt]
+  {\Large\color{blue!60!black}\faCity}\\[3pt]
+  {\footnotesize stations of one city with months of data before $T_0$}};
+\node[box=blue] (pre) at (5.2,0) {\textbf{Source model}\\[3pt]
+  {\Large\color{blue!60!black}\faProjectDiagram}\\[3pt]
+  {\footnotesize one per city, trained once; weights $\theta_{\mathrm{src}}$}};
+\node[box=orange] (new) at (10.6,0) {\textbf{New (test) station}\\[3pt]
+  {\Large\color{orange!70!black}\faChargingStation}\\[3pt]
+  {\footnotesize only $k$ days of its own data; transferred methods start from a copy of $\theta_{\mathrm{src}}$}};
+\node[box=violet] (dev) at (5.2,-4.5) {\textbf{Development stations}\\[3pt]
+  {\Large\color{violet!70!black}\faSlidersH}\\[3pt]
+  {\footnotesize choose the backbone, the training settings and $\lambda^*(k)$}};
+\node[box=green, text width=5.0cm] (loop) at (10.6,-4.5) {\centering\textbf{Every day of the evaluation}\\[4pt]
+  \raggedright\footnotesize
+  \faSync\ \ 1. trained methods: update on all data so far\\[2pt]
+  \faChartLine\ \ 2. forecast the next 24 hours\\[2pt]
+  \faClipboardCheck\ \ 3. actual values arrive; score};
+\draw[arr] (src) -- node[above, lbl]{pretrain} (pre);
+\draw[arr] (pre) -- node[above, lbl]{copy} (new);
+\draw[arr] (pre) -- (dev);
+\draw[arr] (new) -- (loop);
+\draw[arr, dashed] (dev) -- node[above, lbl]{$\lambda^*(k)$} (loop);
+\draw[arr, green!50!black] (loop.east) -- ++(0.4,0) -- ++(0,1.0) node[right, lbl]{next day} -- ($(loop.east)+(0,1.0)$);
+\node[draw=black!50, fill=black!4, rounded corners=4pt, text width=14.6cm, align=center, inner sep=5pt]
+  at (5.3,-7.4) {\footnotesize\textbf{Compared on the same stations and hours:} seasonal naive forecasts,
+  a model trained on the new station only, the frozen source model, and zero-shot Chronos-2};
+\end{tikzpicture}

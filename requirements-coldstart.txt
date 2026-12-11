@@ -1,0 +1,7 @@
+# Cold-start pipeline (#141) on top of requirements-model.txt
+chronos-forecasting>=2.0
+holidays
+optuna
+scipy
+pandas
+matplotlib

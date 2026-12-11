@@ -1,0 +1,64 @@
+\chapter{Introduction}
+\label{chap:introduction}
+
+When a new electric vehicle (EV) charging station opens, it has almost no history, yet its operator still has to plan the next day. This thesis studies how such a station can forecast its demand. The chapter describes the problem, reviews earlier work, states the research questions and sets out the objectives, contributions and scope.
+
+\section{Background and Motivation}
+\label{sec:background}
+
+The energy a charging station delivers changes from hour to hour. An operator therefore needs a \emph{day-ahead forecast}: at the end of each day, a prediction of the energy in kilowatt-hours (kWh) that the station will deliver in each of the 24 hours of the next day. Forecasts of electricity demand are used to plan grid capacity and operations~\cite{hong2016}, and at a charging station they also help with tasks such as scheduling staff.
+
+Forecasting models normally learn the hourly pattern of a station from its own past records. A station that has just opened has none of these, or only a day, a week or a few weeks of them. We call this the \emph{cold-start} problem. A model trained on so few days has very little to learn from.
+
+A new station is rarely alone, though. Other stations in the same city often have months of records, and public datasets now make such data available: UrbanEV covers stations in Shenzhen~\cite{urbanev2025}, and CHARGED covers stations in six cities around the world~\cite{charged2025}. One option is therefore to train a model on the older stations, which we call the \emph{source} stations, and to adapt it to the new station, the \emph{target}. This is \emph{transfer learning}. We adapt the model by \emph{fine-tuning}: the source model is the starting point, and it is trained further on the few days of the target.
+
+Fine-tuning leaves open how far the model should move away from its source. Trained freely on a few days, it may lose part of what it learned from the other stations; unrestricted fine-tuning is known to distort useful pretrained features~\cite{kumar2022lpft}. Held too close to the source, it may not learn what is special about the new station. L2-SP makes this trade-off explicit~\cite{li2018}. It adds a penalty $\lambda\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2$ to the training loss, where $\theta$ are the weights of the target model and $\theta_{\mathrm{src}}$ those of the source model. With $\lambda=0$ the model is fine-tuned freely; with a very large $\lambda$ it stays almost unchanged. How large $\lambda$ should be at a new station, and whether it should change as the station collects data, is the central question of this thesis. The word \emph{adaptive} in the title refers to the second part: letting $\lambda$ follow the amount of data.
+
+There is also a newer alternative. Time-series foundation models such as Chronos-2 are pretrained on very large collections of time series and can forecast a series they have never seen from its recent history alone~\cite{ansari2025chronos2}. This is called \emph{zero-shot} forecasting. If such a model already forecasts new stations well, a transfer method has to do at least as well to be worth training.
+
+\section{Literature Review}
+\label{sec:litreview}
+
+Several studies have used transfer learning for EV charging forecasting with little target data, and they report that it helps. Banda et al.\ transferred models from residential to commercial stations and found that transfer began to beat training from scratch once about 24 to 60 hours of target data were available; they also compared which network layers to keep fixed during fine-tuning~\cite{banda2021}. Narayana Gowda et al.\ combined transfer and meta-learning for aggregate charging load~\cite{gowda2026}, Ali et al.\ used deep transfer learning for probabilistic forecasts at charging sites~\cite{ali2024}, Zafar et al.\ combined clustering of user charging loads with transfer learning~\cite{zafar2025}, and a two-stage transfer approach has been proposed for newly built stations~\cite{zhou2025miktst}. In these last four studies the gains were mostly modest, and they did not appear in every setting.
+
+Closer to this thesis, STDeepSeek adapts a pretrained large language model to newly built stations with parameter-efficient tuning and proximally regularised online updates; we had access only to its abstract~\cite{gu2026stdeepseek}. Foundation models have also reached EV charging: TimesFM has been fine-tuned for charging load~\cite{bao2026timesfm}, and a preprint reports that zero-shot Chronos-2 beat trained deep models on UrbanEV at horizons of 3 to 12 hours~\cite{yanes2026}. Transfer can also make a model worse when source and target differ, which is called negative transfer~\cite{wang2019negative}.
+
+In the work we found, three things are missing. No study compares transfer with both seasonal naive forecasts and a zero-shot foundation model in one protocol while the target history grows from one day to several weeks. No study measures how strongly a fine-tuned model should stay near its source, or whether that strength should depend on the amount of target data. And the studies report averages over a few target stations, so they do not show which stations gain or lose. Chapter~\ref{chap:theoretical_background} reviews this work in more detail.
+
+\section{Problem Statement}
+\label{sec:problem}
+
+At the end of each day, a forecaster has to predict the energy delivered in each of the next 24 hours at one charging station. The station has only $k$ days of its own history, with $k$ between 1 and 56, while other stations in the same city have several months. The problem is how the forecaster should use those other stations, and whether the answer changes as $k$ grows. We split it into three research questions: whether to use transfer, how to use it, and for which stations it pays off.
+
+\begin{description}
+  \item[RQ1.] Should a new station with $k$ days of history use transfer, or is a seasonal rule, a target-only model or zero-shot Chronos-2 more accurate?
+  \item[RQ2.] How strongly should a transferred model stay close to its source model, should this strength change as the station collects data, and does a strength chosen on one dataset work on another?
+  \item[RQ3.] Which stations gain from transfer, and can this be predicted from their first $k$ days?
+\end{description}
+
+\section{Objectives and Contributions}
+\label{sec:objectives}
+
+Our general objective is to give an evidence-based answer to how a new charging station should forecast its next-day demand when it has only days or weeks of data. In concrete terms, we wanted to build one experiment in which every method forecasts the same stations and hours and is scored in the same way; to measure the effect of the penalty strength $\lambda$ for history lengths from one day to eight weeks, including a schedule that changes $\lambda$ as data arrive; and to test whether simple features of a station's first days are related to how much it gains from transfer.
+
+The contribution is empirical; we do not propose a new network. The thesis adds four things:
+\begin{enumerate}
+  \item \textbf{One comparison across history lengths.} Seasonal rules, a target-only model, fine-tuning and zero-shot Chronos-2 are compared on the same stations and hours for every history length from 1 to 56 days, so one can see whether there is a history length at which transfer starts or stops being useful.
+  \item \textbf{A map of the retention strength.} We measure how the accuracy of a fine-tuned model changes with $\lambda$ at each history length, and test a schedule that adapts $\lambda$ to the amount of data.
+  \item \textbf{A station-level analysis.} Besides averages, we look at how the gain from transfer is spread over stations and which early features go with larger or smaller gains.
+  \item \textbf{A check across datasets.} The values of $\lambda$ chosen on one dataset are applied to the other without re-tuning, and the station-level findings of the two datasets are compared.
+\end{enumerate}
+
+\section{Scope and Limitations}
+\label{sec:scope}
+
+We use hourly charging energy from the public datasets UrbanEV and CHARGED~\cite{urbanev2025,charged2025}. The two are kept apart: no model trained on one is applied to the other, and only learned settings such as $\lambda$ are carried across. The new stations are not really new. We cut their history to $k$ days before a fixed date to simulate a cold start. This lets us check the forecasts against what actually happened, but the first of those $k$ days may lie long after the station opened.
+
+The task is a point forecast of the next 24 hourly values, made once a day. Probabilistic forecasts, updates during the day and other horizons are not covered. The trained models are small neural networks, and Chronos-2 is used only zero-shot; fine-tuning it is left for future work. The conclusions hold for the two datasets and the stations held out for the final evaluation, and the statistical tests are limited to the comparisons planned before the final runs.
+
+This thesis replaces an earlier version of the project, which had a different design. None of its results are reused. Some of its software, such as the data pipeline and the daily replay engine, was kept after being checked again.
+
+\section{Structure of the Thesis}
+\label{sec:structure}
+
+Chapter~\ref{chap:theoretical_background} covers the background: the forecasting models, transfer learning and L2-SP, foundation models and related work on EV charging. Chapter~\ref{chap:data_processing} describes the datasets, the cleaning and the split of stations and time. Chapter~\ref{chap:methodology} explains the methods and how $\lambda$ is chosen. Chapter~\ref{chap:results} presents the results for the three research questions, and Chapter~\ref{chap:conclusion} concludes.

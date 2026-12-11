@@ -1,0 +1,197 @@
+\chapter{Results Analysis}
+\label{chap:results}
+
+This chapter reports what the experiment found: the setup and scoring, the answers to the three research questions, the main figures, errors and limitations, a comparison with earlier work and an ablation.
+
+\section{Experimental Setup}
+\label{sec:r-setup}
+
+The whole study is one experiment. All methods of Table~\ref{tab:m-methods} were run together on the same test stations and hours, with a configuration that was fixed and recorded before the final runs. The test stations are the 261 held-out stations of UrbanEV and the 435 of CHARGED (Chapter~\ref{chap:data_processing}). For CHARGED we pool the five cities AMS, JHB, LOA, MEL and SPO (252 stations) and report Shenzhen (CHARGED-SZH, 183 stations) on its own. Every method is evaluated at each history length $k\in\{1,2,4,7,14,28,56\}$ days, followed by a daily replay over 90 (UrbanEV) or 92 (CHARGED) evaluation days.
+
+Each trained method was run with five seeds, and each station's error is averaged over the seeds before any comparison. The runs were organised in groups of history lengths. All 30 CHARGED groups completed. On UrbanEV, 29 of 30 completed: for seed 3 at $k=56$, the target-only model produced an invalid (non-finite) forecast, and an unchanged rerun failed in the same way. The UrbanEV results at $k=56$ therefore use four seeds, as the analysis plan allowed.
+
+We trained on NVIDIA Tesla T4 GPUs from Kaggle and Google Colab, with PyTorch 2.11.0 and Python 3.13.16 or PyTorch 2.14.1 and Python 3.13.18. One CHARGED run (seed 3, $k\in\{1,2\}$) used an NVIDIA L4 because no T4 was free; it ran the same code with the same 16-bit arithmetic.
+
+\section{Evaluation Strategy and Metrics}
+\label{sec:r-eval}
+
+\paragraph{Error of a station.} For a method $m$ and a station $s$, the mean absolute error (MAE) in kWh is taken over the scored hours $E_s$ of the evaluation period (Section~\ref{sec:data-split}) and averaged over the seeds:
+\begin{equation}
+\mathrm{MAE}_{m,s}=\frac1R\sum_{r=1}^{R}\frac{1}{|E_s|}\sum_{(d,h)\in E_s}\big|\hat y^{(m,r)}_{s,d,h}-y_{s,d,h}\big| ,
+\label{eq:mae}
+\end{equation}
+where $R$ is the number of seeds and $\hat y^{(m,r)}_{s,d,h}$ is the forecast of seed $r$ for hour $h$ of day $d$. The MAE is easy to read for an operator, as the average number of kWh by which a forecast misses, and a few extreme hours do not dominate it.
+
+\paragraph{Relative error.} A busy station has larger errors in kWh simply because it delivers more energy. To compare stations of different size, we divide each station's MAE by that of the daily seasonal naive forecast at the same station and hours~\cite{hyndman2006,davydenko2013}:
+\begin{equation}
+\mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{\mathrm{M1},s}} .
+\label{eq:rel}
+\end{equation}
+Below 1, the method beats ``repeat yesterday''; 0.7 means 30\% less error. Stations are summarised by the geometric mean, $\mathrm{Rel}_m=\exp\big(\frac1S\sum_s\log\mathrm{rel}_{m,s}\big)$, which treats halving and doubling an error alike~\cite{davydenko2013}. Each value covers the whole evaluation period, so it mixes the first forecasts, made with only $k$ days of history, with later ones made after more days have arrived.
+
+\paragraph{Comparing two methods.} To ask whether method $A$ beats method $B$ at a typical station, we pair them on the same stations and compute, for each station, $\ell_s=\log(\mathrm{MAE}_{A,s}/\mathrm{MAE}_{B,s})$. A negative $\ell_s$ means $A$ is better there. The effect reported in the text is the median of $\ell_s$ as a percentage, $100\,(e^{\mathrm{median}\,\ell_s}-1)\%$: an effect of $-10\%$ means that at the typical station $A$ has 10\% less error than $B$.
+
+\paragraph{Testing whether a difference is real.} We use the sign test~\cite{hollander2014}. It counts the stations at which $A$ is better and those at which $B$ is better, ignoring ties. If the two were equally good, each station would side with either method with probability one half, so the count for $A$ would follow $\mathrm{Bin}(S',\tfrac12)$, where $S'$ is the number of stations without a tie; a strong imbalance gives a small $p$-value. The 95\% interval of the median effect, $\mathrm{CI}_{95}$, is $[\ell_{(d)},\ell_{(S+1-d)}]$ over the ordered values $\ell_{(1)}\le\dots\le\ell_{(S)}$, with $d$ the largest integer such that $\Pr(\mathrm{Bin}(S,\tfrac12)\le d-1)\le0.025$~\cite{hollander2014}. We did not use the Wilcoxon signed-rank test, which assumes that the $\ell_s$ are symmetric around their centre; on the development stations this assumption failed in most comparisons.
+
+Many comparisons are tested at once, several pairs of methods at seven history lengths, so some would look significant by chance. We adjust the $p$-values with Holm's procedure~\cite{holm1979}: in a family of $M$ tests, the smallest $p$-value is compared with $0.05/M$, the next with $0.05/(M-1)$, and so on until one fails. We call a difference \emph{significant} only if its Holm-adjusted $p$-value is below 0.05. The adjustment multiplies $p$-values and caps them at one, so many non-significant comparisons show $p=1$ (printed as 1.000): no evidence of a difference.
+
+\paragraph{Statistical and practical significance.} The sign test looks only at the direction of each station's difference, not its size. With hundreds of stations, a tiny difference that always points the same way can be highly significant. Such cases show up as an effect of 0.0\% with a small $p$-value; on UrbanEV at $k=4$, for example, L2-SP and the frozen model differ by 0.0\% with a Holm-adjusted $p<0.001$. We point these out where they occur and do not treat them as differences that matter. All comparison tables, with intervals, $p$-values and the smallest effect each comparison could detect, are in Appendix~\ref{app:detailed}.
+
+\section{Quantitative Results}
+\label{sec:r-quant}
+
+Tables~\ref{tab:r-main} and~\ref{tab:r-charged-main} give the geometric-mean relative error of the six main methods for the three evaluation units. Below 1 beats the daily naive forecast, and lower is better. The best method in each column is in bold and the best trained model is underlined. The other methods, which only help to interpret RQ2, are listed in Appendix~\ref{app:detailed}.
+
+\begin{table}[H]
+\centering
+\small
+\caption[Relative error of the main methods, UrbanEV]{Geometric-mean relative error (MAE divided by the MAE of the daily seasonal naive forecast) on the 261 UrbanEV test stations. Bold: best method in the column; underlined: best trained model. A dash marks a method that cannot be run at that history length. At $k=56$ the results use four seeds.}
+\label{tab:r-main}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Method & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
+\midrule
+\resultrows{Results/main-urbanev-short}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption[Relative error of the main methods, CHARGED]{Geometric-mean relative error on the CHARGED test stations, for the five-city pool (252 stations) and for Shenzhen (CHARGED-SZH, 183 stations) separately. Bold: best method in the column; underlined: best trained model. A dash marks a method that cannot be run at that history length.}
+\label{tab:r-charged-main}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Method & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
+\midrule
+\resultrows{Results/main-charged-short}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ1: Does Transfer Help a New Station?}
+\label{sec:r-rq1}
+
+\paragraph{Answer.} Transfer beat every method without a large pretrained model. Fine-tuning a same-city model beat the seasonal naive forecasts and the target-only model at every history length in all three units. Zero-shot Chronos-2 was more accurate still.
+
+\paragraph{Fine-tuning against the simple options.} At the typical station, fine-tuning (M7) had 31--33\% less error than the daily naive forecast on UrbanEV, 21--27\% less on the CHARGED pool and 28--32\% less on CHARGED-SZH. Against the target-only model (M3), the reductions were 6.7--12.3\%, 18.0--35.8\% and 4.5--10.4\%. All of these are significant. The gain over the target-only model is largest when the station has least data and shrinks as data accumulate: on UrbanEV it falls from 12.3\% at $k=2$ to 6.7\% at $k=56$, and on the CHARGED pool from 35.8\% to 18.0\%. Even after 56 days, the typical station still did better with transfer, so within the range studied we found no history length at which transfer stops paying off on average.
+
+How well a station can learn on its own differs between units. On UrbanEV and CHARGED-SZH, the target-only model beat the daily naive forecast at every $k$ (relative errors 0.749--0.842 and 0.801--0.890). On the CHARGED pool it never did: 1.253 at $k=2$ and still 1.003 at $k=56$. The large gain from transfer on the pool is therefore partly a sign of how weak the target-only model is there. We did not test why it is so weak; the many idle hours of these stations (Section~\ref{sec:data-cleaning}) are one possible reason.
+
+\paragraph{Fine-tuning against the frozen source model.} Using the source model without adapting it (M5) was worse than fine-tuning by 1.9--3.8\% on UrbanEV and 6.6--19.0\% on the CHARGED pool, so adapting to the station pays off. CHARGED-SZH is different. For $k\le14$ the typical station was not significantly worse off with the frozen model, although the geometric-mean error was 6--9\% higher, so some stations did much worse. Only at $k=28$ and 56 was fine-tuning significantly better, by 1.7\% and 3.2\%. This suggests that in Shenzhen the city's source model already describes many new stations well.
+
+\paragraph{The weekly naive forecast.} Repeating the same day of last week (M2) was worse than repeating yesterday everywhere, with relative errors of 1.17--1.18 on UrbanEV and 1.38--1.41 on the CHARGED pool (Appendix~\ref{app:detailed}). The larger gap on CHARGED might be linked to the filled-in stretches of that data, in which neighbouring days look alike; we did not test this.
+
+\paragraph{Fine-tuning against Chronos-2.} Zero-shot Chronos-2 (M11) was the most accurate method at every history length in every unit. It cut the error of the daily naive forecast by 36--37\% on UrbanEV and 40--45\% on the CHARGED pool. At the typical station, fine-tuning had 4.6--5.6\% more error than Chronos-2 on UrbanEV, 19.8--33.3\% more on the CHARGED pool and 10.7--14.8\% more on CHARGED-SZH. Chronos-2 was no less accurate with $k=1$ than with $k=56$ (0.643 against 0.648 on UrbanEV, 0.551 against 0.586 on the pool). Part of the reason is that the scores average over the whole evaluation period, during which its context grows day by day. Its pretraining on a very large collection of series probably also lets it produce a reasonable daily shape from a short context, but we did not test this. Note also that the gaps in Tables~\ref{tab:r-main} and~\ref{tab:r-charged-main} are larger than these median effects (for example 0.734 against 0.643 on UrbanEV at $k=1$), because a minority of stations has much larger errors under fine-tuning; the typical station is closer.
+
+\subsection{RQ2: How Strongly Should the Model Stay Close to Its Source?}
+\label{sec:r-rq2}
+
+\paragraph{Answer.} A strong penalty never helped. A weak one, around $\lambda=0.1$, reduced the geometric-mean error by 1--2.5\% on CHARGED, in the five-city pool at short histories and in Shenzhen, but not on UrbanEV; these curve comparisons were not tested for significance. The values chosen on the development stations were often too strong, so L2-SP as actually run (M8) beat plain fine-tuning only in CHARGED-SZH.
+
+\paragraph{Where the best $\lambda$ lies.} Figure~\ref{fig:r-lambda} shows how the error of L2-SP changes with $\lambda$, relative to plain fine-tuning; below the dashed zero line, L2-SP is better. Every curve rises from about zero at small $\lambda$ to the frozen model on the right, so the search covered the whole range. On UrbanEV the curves stay within 0.2\% of plain fine-tuning at the smallest value tried, $\lambda=0.01$, and rise from there; at $\lambda=10^{6}$ the model differs from the frozen model by less than 0.02\%. On the CHARGED pool the curves dip clearly below zero for $k\le7$; at $k=1$, 4 and 7 the lowest point is at $\lambda=0.1$, where L2-SP had 1.3--2.4\% less error than fine-tuning, while at $k=2$ the dip is only 0.3\%; for $k\ge14$ the lowest point is at the smallest value tried, $10^{-5}$, and L2-SP brings no gain. On CHARGED-SZH the curves dip below zero at every $k$, most at $\lambda=0.1$ for $k\le14$ (up to 2.7\% less error at $k=7$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/ch5-lambda-curves.pdf}
+\caption[Error of L2-SP relative to fine-tuning as a function of $\lambda$]{Error of L2-SP fine-tuning relative to plain fine-tuning as a function of the penalty strength $\lambda$, on the test stations of each evaluation unit, for $k=1$, 7 and 56 days. Values are ratios of geometric-mean relative errors; zero (dashed line) is plain fine-tuning (M7), and the squares at the right edge mark the frozen source model.}
+\label{fig:r-lambda}
+\end{figure}
+
+\paragraph{L2-SP with the development choice.} On UrbanEV, L2-SP with the fixed values (M8) had 0.5--2.5\% more error than plain fine-tuning, significantly so at every $k$ except 28. For $k\le14$ the development stations had led to values of $10^{1}$ to $10^{3}$ (Table~\ref{tab:m-lambda}), and at $k\le7$ L2-SP was within 0.5\% of the frozen model. On the CHARGED pool the chosen values were moderate ($10^{-0.75}$ to $10^{0}$). There, L2-SP was not significantly different from fine-tuning for $k\le7$, because the chosen values sat above the dip at 0.1, and it had 1.4--3.0\% more error for $k\ge14$, where any penalty hurt. On CHARGED-SZH, L2-SP had 1.6--3.8\% less error than fine-tuning for $k$ from 2 to 28, significantly so; this was the only unit in which M8 beat M7.
+
+One reading of these results, which we did not test directly, is that a penalty helps when staying near the source is a good idea. In CHARGED-SZH the typical station did as well with the frozen model as with fine-tuning (Section~\ref{sec:r-rq1}), and a penalty that keeps fine-tuning near the source helped. On UrbanEV, adapting was clearly better than freezing, and penalties beyond the smallest values held it back. The CHARGED pool lies between the two: a light penalty helped while the station had little data, and none was needed later. The results therefore do not support pulling a new station's model strongly towards its city's model; at most, a light pull helps when the city's model already fits.
+
+\paragraph{The adaptive schedule.} Letting $\lambda$ follow the accumulated data (M9) improved on fixed L2-SP on UrbanEV by 1.2--2.7\% for $k\le14$. The UrbanEV development values fall from $10^{2}$--$10^{3}$ at short histories to $10^{-0.25}$ at 28 days, so the schedule lowers the penalty as the replay goes on and moves the model towards plain fine-tuning, which was better. It still did not beat plain fine-tuning. On CHARGED the schedule helped only at $k=1$ (1.5\% less error than fixed L2-SP) and made it slightly worse at $k$ from 2 to 28 (0.2--1.4\% more error, significant). Where the schedule and fixed L2-SP use the same values, at $k=28$ and 56 on UrbanEV and $k=56$ on CHARGED, the effect is 0.0\%. At UrbanEV $k=28$ this 0.0\% still has a small unadjusted $p$-value ($p=0.009$, 0.055 after Holm adjustment). The most likely cause is rounding: the schedule computes $\lambda$ through the logarithmic interpolation of Eq.~\eqref{eq:m9}, which changes its last digits and moves the forecasts by tiny amounts in a consistent direction.
+
+\paragraph{Using $\lambda$ from the other dataset.} The values chosen on one dataset did not carry over. With the UrbanEV values, L2-SP on CHARGED (M8$'$) had 6.0--19.1\% more error than with CHARGED's own values for $k\le14$, because the large UrbanEV values pushed it towards the frozen model, which is poor on CHARGED. With the CHARGED values, L2-SP on UrbanEV had 2.2--2.7\% less error than with UrbanEV's own values for $k\le7$, because the smaller CHARGED values moved it towards plain fine-tuning. At $k=56$ both datasets chose $10^{-0.25}$, so the two methods coincide and show 0.0\% with $p=1$.
+
+\paragraph{The cost of choosing on development stations.} The oracle, which takes the best value on the test stations, had 0.5--2.9\% less error than L2-SP on UrbanEV and 0.4--2.8\% less on the CHARGED pool. On the pool it also beat plain fine-tuning at $k\le7$, by 0.7--2.5\% in geometric mean (a comparison we did not test for significance): a better choice of $\lambda$ would probably have turned L2-SP into a small improvement there. On UrbanEV even the oracle was practically no better than plain fine-tuning (for example 0.721 against 0.720 at $k=4$, Table~\ref{tab:a-main-urbanev}), because $\lambda=0$ is not among its candidates and the smallest one, 0.01, was not better. In CHARGED-SZH the oracle is chosen on the five-city pool, not on Shenzhen, so L2-SP can beat it there.
+
+\subsection{RQ3: Which Stations Gain from Transfer?}
+\label{sec:r-rq3}
+
+\paragraph{Answer.} On UrbanEV and the CHARGED pool, busy and regular stations gained most from transfer and sparse, irregular ones less, for the three features that describe load level and variability, but not for the similarity of a station's daily profile to its city's. In CHARGED-SZH only the variability showed the same association. The associations are not yet a rule for deciding in advance whether a station should use transfer.
+
+\paragraph{How the gain is measured.} For each station, the gain from transfer is $\ell^{\mathrm{TL}}_s=\log(\mathrm{MAE}_{\mathrm{M7},s}/\mathrm{MAE}_{\mathrm{M3},s})$; the more negative, the larger the gain. We relate it to the four features of Section~\ref{sec:data-features}, computed from the station's last $k$ days before $T_0$: the mean $\mu_s$, the coefficient of variation $\mathrm{CV}_s$, the share of zero hours $z_s$ and the similarity $\rho_s$ to the city profile. The strength of each association is Spearman's rank correlation $r$~\cite{spearman1904}, with Holm adjustment over the four features. Because a negative $\ell$ is a gain, a \emph{negative} correlation means that stations with a higher feature value gain \emph{more}.
+
+\paragraph{What the data show.} On the CHARGED pool, all 24 correlations of the transfer gain with the four features ($k$ from 2 to 56) were significant. At $k=7$, $r$ was $-0.20$ with the mean, $0.61$ with the coefficient of variation and $0.63$ with the share of zero hours: busier stations gained more, and stations with strongly varying demand or many idle hours gained less. UrbanEV showed the same directions (at $k=7$: $-0.17$, $0.27$ and $0.21$); the associations with variation and zero share were significant at every $k\ge2$, the one with the mean from $k=4$ on. For these three features, all 18 pairs of correlations (three features, six history lengths) had the same sign on UrbanEV and the CHARGED pool. In CHARGED-SZH the pattern was weaker: the coefficient of variation was associated with a smaller gain at every $k$ ($r$ from 0.40 to 0.46, significant), but the mean showed no significant association and the zero share was significant only at $k=2$ and 56. Figure~\ref{fig:r-rq3} shows them for every history length. One possible explanation, which we did not test, is that the source model has learned the regular rhythm of busy stations, which a regular new station can reuse, whereas the bursts of a sparse station are hard to predict for any model.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/ch5-rq3-correlations.pdf}
+\caption[Correlation between station features and the gain from transfer]{Spearman correlation between each station feature, computed from the last $k$ days before $T_0$, and the transfer log ratio $\ell^{\mathrm{TL}}=\log(\mathrm{MAE}_{\mathrm{M7}}/\mathrm{MAE}_{\mathrm{M3}})$, on the UrbanEV test stations and the CHARGED five-city pool. A negative correlation means that stations with a higher feature value gain more. Filled markers are significant after Holm adjustment; open markers are not.}
+\label{fig:r-rq3}
+\end{figure}
+
+The similarity to the city profile behaved differently (last panel of Figure~\ref{fig:r-rq3}). On UrbanEV, stations resembling their city gained more ($r$ from $-0.23$ to $-0.36$). On CHARGED, the sign was the opposite for $k\le28$ ($r$ from $0.35$ to $0.54$), so this feature cannot serve as a general rule. Over the transfer gain, the two datasets agreed in sign in 19 of 24 cases. We also related the features to the gain of L2-SP over fine-tuning, $\ell^{\mathrm{RT}}_s=\log(\mathrm{MAE}_{\mathrm{M8},s}/\mathrm{MAE}_{\mathrm{M7},s})$. On CHARGED, 18 of 28 of these correlations were significant, strongest with the coefficient of variation ($r$ between $-0.35$ and $-0.57$ for $k\ge2$): the penalty did least harm at irregular stations. On UrbanEV none of the 28 was significant, so the sign agreement for this gain (16 of 28) carries little information. Of the 26 associations that were significant on the UrbanEV development stations, 21 kept their sign on the CHARGED test stations (Table~\ref{tab:r-charged-final-rq3-replication}); all correlations are listed in Table~\ref{tab:r-rq3}.
+
+\section{Qualitative Results}
+\label{sec:r-qual}
+
+Figure~\ref{fig:r-k} plots the main methods against the history length, one panel per unit. In every panel, Chronos-2 is lowest and the daily naive forecast sits at 1. Fine-tuning lies below the frozen and target-only models. The target-only curve starts high and falls as data accumulate without reaching fine-tuning by 56 days. L2-SP behaves differently in each unit: on UrbanEV it sits close to the frozen model for $k\le7$, on the CHARGED pool it stays close to fine-tuning, and on CHARGED-SZH it lies slightly below fine-tuning. On the CHARGED pool, the target-only model starts well above the naive forecast and the frozen model is barely better than it; in CHARGED-SZH the frozen model is much closer to fine-tuning.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/ch5-error-vs-k.pdf}
+\caption[Relative error of the main methods against the history length]{Geometric-mean relative error of the main methods against the history length $k$, for each evaluation unit (lower is better; the daily seasonal naive forecast is fixed at 1).}
+\label{fig:r-k}
+\end{figure}
+
+Figure~\ref{fig:r-gain-ecdf} looks at the gain from transfer station by station. Each curve shows, for one history length, the share of stations (vertical axis) whose error changed by at most a given percentage (horizontal axis) from the target-only model to fine-tuning. On UrbanEV and CHARGED-SZH the curves rise steeply just left of zero: most stations gained a modest amount. On the CHARGED pool they spread far to the left, so many stations gained a lot. In every unit some stations lie right of zero, where transfer made the forecast worse. Over all history lengths this share was 5.6--19.7\%, depending on unit and $k$, and it was larger at long histories than at $k=2$. This is the negative transfer of Section~\ref{sec:bg-transfer}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/ch5-gain-ecdf.pdf}
+\caption[Distribution of the gain from transfer across stations]{Distribution over test stations of the change in error from the target-only model to fine-tuning, for $k=2$, 7 and 56 days. Values left of zero are gains from transfer; values right of zero are stations where transfer made the forecast worse. The horizontal axis is cut at $+60\%$; a few UrbanEV stations lie beyond it.}
+\label{fig:r-gain-ecdf}
+\end{figure}
+
+\section{Error Analysis and Limitations}
+\label{sec:r-error}
+
+\paragraph{Where the methods fall short.} No trained model came close to zero-shot Chronos-2, and the gap was largest on the CHARGED pool. Within each dataset, transfer helped least at sparse, irregular stations (Section~\ref{sec:r-rq3}), and between 5.6\% and 19.7\% of stations were forecast worse after transfer than by the target-only model. On the CHARGED pool, the target-only model was not better than repeating yesterday at any history length, which shows how little even 56 days of these stations' own data taught it.
+
+\paragraph{Limitation of the $\lambda$ selection.} The selection procedure of Section~\ref{sec:m-lambda} decides with the median station difference whether a value of $\lambda$ is still equivalent to plain fine-tuning. On the UrbanEV development stations, the median station barely changed even at large $\lambda$ while the average error rose, so the procedure accepted strong penalties and the one-standard-error rule then picked the strongest of them. On the CHARGED pool it chose values just above the range that helped. In both cases a weaker penalty would have been better, and on the CHARGED pool it would have given a small gain over plain fine-tuning. A rule based on the mean error, or one that prefers the weaker penalty when candidates cannot be told apart, would be worth testing.
+
+\paragraph{Deviations from the plan.} Several points of the experiment differ from the plan. On UrbanEV at $k=56$, only four seeds are available because the target-only model failed numerically for seed 3 twice; since the failure came from one method and not at random, this result depends on the runs that completed. One CHARGED run used an L4 instead of a T4, which can change the last digits of its results. In the $\lambda$ search, the upper end was often not reached: in all CHARGED development runs and in five of the six UrbanEV runs at $k=28$ and 56, even $10^{6}$ could still be told apart from the frozen model, and the search stopped there. This does not affect the chosen values, which lie far below that end. The CHARGED values used by the cross-dataset method on UrbanEV came from two development seeds, before the third was available; with three seeds, the values at $k=1$ and $k=14$ would have been $10^{0}$ and $10^{-0.5}$ instead of $10^{-0.125}$. Finally, the oracle's candidates for UrbanEV start at $10^{-2}$, although the planned rule would also have included $10^{-5}$ to $10^{-3}$; since the best UrbanEV value was the smallest candidate, the true optimum may lie lower.
+
+\paragraph{Limitations of the data and analysis.} The cold start is simulated by hiding all but the last $k$ days of existing stations, so it cannot show how demand develops right after a real opening. UrbanEV energy is estimated from charging duration and rated power, and about 11.7\% of the CHARGED values were filled in by the publisher~\cite{urbanev2025,charged2025}. Stations whose naive forecast has zero error had to be excluded, which slightly narrows the set of stations the results apply to. The tests treat stations as independent, although stations in one city share holidays and weather, and the RQ3 associations describe tendencies, not causes.
+
+\section{Comparison with Existing Works}
+\label{sec:r-compare}
+
+A numerical comparison with earlier studies is not meaningful, since they use other stations, horizons and error measures (Section~\ref{sec:bg-related}), but the findings can be related to them. Banda et al.\ found that transfer began to beat training from scratch after about 24 to 60 hours of target data~\cite{banda2021}. Here fine-tuning beat the target-only model from the first history length at which the latter can be trained, two days, and was still ahead after 56 days. Several earlier studies report modest gains from transfer (Section~\ref{sec:litreview}). Our gains are modest on UrbanEV and CHARGED-SZH and large on the CHARGED pool, where the target-only model is weak, which suggests that the size of the gain depends on how well a station can learn on its own. The strong zero-shot results of Chronos-2 agree with the preprint of Yanes-Pulido and Rodrigues on UrbanEV~\cite{yanes2026} and extend them to day-ahead forecasts, very short histories and the six cities of CHARGED. STDeepSeek regularises its online updates towards a pretrained model~\cite{gu2026stdeepseek}; our results suggest that such a pull helps mainly where the pretrained model already fits the new stations, as in CHARGED-SZH, and only if it is kept weak.
+
+\section{Ablation Studies}
+\label{sec:r-ablation}
+
+The compared methods can be read as an ablation, adding or removing one component at a time. Table~\ref{tab:r-ablation} lists each step with the effect measured on the test stations.
+
+\begin{table}[H]
+\centering
+\small
+\caption[Ablation of the components of the transferred model]{Ablation of the components of the transferred model. Effects are the median change in station error from the first to the second method (negative means the second method is better); ranges cover the history lengths, and ``n.s.'' marks results that are not significant after Holm adjustment.}
+\label{tab:r-ablation}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.24\linewidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.19\linewidth} >{\raggedright\arraybackslash}p{0.21\linewidth}}
+\toprule
+Step & Question & UrbanEV & CHARGED (five cities) \\
+\midrule
+Target-only $\rightarrow$ fine-tuning & Does starting from the source help? & $-6.7$ to $-12.3\%$ & $-18.0$ to $-35.8\%$ \\
+Fine-tuning $\rightarrow$ frozen (adaptation removed) & Is adapting to the station needed? & $+1.9$ to $+3.8\%$ & $+6.6$ to $+19.0\%$ \\
+Fine-tuning $\rightarrow$ L2-SP & Does holding the model near the source help? & $+0.5$ to $+2.5\%$ (n.s.\ at $k=28$) & n.s.\ for $k\le7$; $+1.4$ to $+3.0\%$ for $k\ge14$ \\
+L2-SP $\rightarrow$ adaptive schedule & Does adapting $\lambda$ to the data help? & $-1.2$ to $-2.7\%$ for $k\le14$ & $-1.5\%$ at $k=1$; $+0.2$ to $+1.4\%$ for $k=2$--28 \\
+Own $\lambda$ $\rightarrow$ other dataset's $\lambda$ & Does the choice of $\lambda$ carry over? & $-2.2$ to $-2.7\%$ for $k\le7$ & $+6.0$ to $+19.1\%$ for $k\le14$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Starting from the source model gives the largest improvement, and adapting it to the station adds a smaller one; removing the adaptation, as in the frozen model, costs 1.9--3.8\% on UrbanEV and 6.6--19.0\% on CHARGED. The retention components do not add to this as they were run. The penalty with the development values cost some accuracy, and the schedule helped mainly on UrbanEV, and on CHARGED only at $k=1$, in both cases by relaxing a penalty that was too strong. The last row shows that a value of $\lambda$ chosen on one dataset should not be reused on another.
+
+\section{Summary}
+\label{sec:r-summary}
+
+A new station should borrow from the stations of its city: fine-tuning a same-city model beat the seasonal naive forecasts and a model trained on the station alone at every history length, although zero-shot Chronos-2 was more accurate still. Strong retention did not help. A weak penalty gave small gains on CHARGED, but the values chosen on the development stations mostly missed them, and the adaptive schedule helped only by weakening an overly strong penalty. Busy, regular stations gained most from transfer and sparse, irregular ones least, but some stations in every unit were worse off with transfer. Chapter~\ref{chap:conclusion} draws the conclusions.

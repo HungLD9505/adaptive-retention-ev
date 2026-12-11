@@ -1,0 +1,67 @@
+{
+  "description": "Template for the single final run (#139 rule 5, section 8; #141). Fill every TODO from accepted dev results, set locked to true, commit, run tools/coldstart_lock.py lock and commit the lock file before tools/coldstart_e2e.py --role final. Steps: (1) train_from is the tuned-settings file used by the accepted dev-v4 runs; (2) tools/coldstart_lock.py fill-lambda --manifests <all dev-v4 manifests> writes dev_lambda_star; (3) lambda_grid is the declared final grid for M10 and the lambda curve, taken from the dev lambda curves; (4) check against docs/data/COLDSTART_ANALYSIS_PLAN.md. Final scores all final stations; there is no dev_subset.",
+  "locked": false,
+  "cohort_file": "configs/coldstart/cohort-v1.json",
+  "salt": "coldstart-139-v1",
+  "forced_source_file": "configs/coldstart/old-final-stations.json",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "k_grid": [
+    1,
+    2,
+    4,
+    7,
+    14,
+    28,
+    56
+  ],
+  "lambda_grid": [
+    "TODO: lambda values evaluated on final (M10 candidates, lambda curve)"
+  ],
+  "dev_lambda_star": "TODO: written by tools/coldstart_lock.py fill-lambda from dev-v4 manifests",
+  "train_from": "configs/coldstart/tuned-settings-v2.json",
+  "train": {
+    "window_sampling": "station-seed-k-v1",
+    "hidden": 64,
+    "head": 64,
+    "lr": 0.001,
+    "batch_windows": 128,
+    "initial_steps": 100,
+    "daily_steps": 10,
+    "chunk_size": 400,
+    "amp": true
+  },
+  "pretrain": {
+    "source_scope": "city",
+    "batch": 2048
+  },
+  "chronos": {
+    "model": "amazon/chronos-2",
+    "batch": 100
+  },
+  "datasets": {
+    "urbanev": {
+      "files": [
+        "data/processed/urbanev/issue16-start-v1-20261017/hourly.csv"
+      ]
+    },
+    "charged": {
+      "files": [
+        "data/processed/charged/issue17-hourly-v1-20261017/AMS/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/JHB/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/LOA/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/MEL/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SPO/hourly.csv",
+        "data/processed/charged/issue17-hourly-v1-20261017/SZH/hourly.csv"
+      ],
+      "lambda_selection_exclude_cities": [
+        "SZH"
+      ]
+    }
+  }
+}

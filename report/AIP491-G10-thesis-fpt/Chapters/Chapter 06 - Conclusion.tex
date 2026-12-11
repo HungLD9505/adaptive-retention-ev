@@ -1,0 +1,29 @@
+\chapter{Conclusion}
+\label{chap:conclusion}
+
+This chapter sums up the findings for the three research questions and their practical meaning, and then turns to the limitations and future work.
+
+\section{Summary of Achievements}
+\label{sec:c-summary}
+
+The thesis asked how a newly opened EV charging station should forecast the energy it will deliver in each hour of the next day when it has only one to 56 days of its own data. We answered this with a single experiment in which seasonal naive forecasts, a model trained only on the new station, transferred models with and without an L2-SP penalty, and the zero-shot foundation model Chronos-2 were scored on the same stations, hours and error measure. It covered 261 test stations from UrbanEV and 435 from CHARGED, and every setting that could affect the results was chosen on separate development stations and fixed before the final runs.
+
+Transfer helped new stations compared with every option that does not rely on a large pretrained model. Fine-tuning a model trained on the other stations of the same city reduced the typical station's error by 21--33\% against repeating yesterday and by 4.5--36\% against a model trained on the station alone, at every history length tested and on both datasets. Its advantage over the station-only model was largest when the station had little data and shrank as data accumulated, but it was still there after 56 days. Chronos-2, used without training, was more accurate than every trained model: fine-tuning had about 5\% more error on UrbanEV, 20--33\% more on the five-city part of CHARGED and 11--15\% more on its Shenzhen stations.
+
+Holding the transferred model near its source helped little. A strong penalty never helped. A weak one, around $\lambda=0.1$, lowered the geometric-mean error by 1--2.5\% on CHARGED, but not on UrbanEV. The values chosen on the development stations were often stronger than that, so L2-SP as run beat plain fine-tuning only on the Shenzhen stations of CHARGED, by 1.6--3.8\%; there, the frozen source model was not significantly worse than fine-tuning at the typical station. The adaptive schedule helped only where it relaxed a penalty that was too strong, and penalty values chosen on one dataset did not carry over to the other.
+
+The gain from transfer depended on the station. On UrbanEV and the five-city part of CHARGED, busy and regular stations gained most, while sparse stations, whose demand varies strongly and which are often idle, gained less. The similarity of a station's daily profile to its city's pointed in opposite directions on the two datasets, and in CHARGED-SZH only the variability of demand showed the same pattern. Between 5.6\% and 19.7\% of the stations, depending on the unit and history length, were forecast worse after transfer than by a model trained on the station alone.
+
+In settings like the ones studied, a zero-shot foundation model is therefore the first thing to try. If a trained model is needed, plain or lightly penalised fine-tuning of a same-city model is preferable, with smaller gains to be expected at sparse, irregular stations.
+
+\section{Limitations and Future Work}
+\label{sec:c-limits}
+
+Section~\ref{sec:r-error} discusses the limitations in detail; four matter most. The cold start was simulated by hiding all but the last $k$ days of existing stations, so the experiment cannot show how demand develops right after a real opening, while customers are still finding the station. Both datasets contain processed values: UrbanEV estimates energy from charging duration and rated power, and part of the CHARGED values were filled in by the publisher. The procedure that chose the penalty strength relied on the median station difference and preferred the strongest acceptable penalty, which gave values that were too strong, especially on UrbanEV. And a few runs deviated from the plan, in particular the four-seed result for UrbanEV at 56 days and the two-seed penalty values carried from CHARGED to UrbanEV.
+
+Operator data that record when each station opened would remove the need to simulate the cold start. A selection rule for the penalty based on the mean error, or one that prefers the weaker penalty when candidates cannot be told apart, should be compared with the rule used here, since a well-chosen weak penalty did help on CHARGED. The station features of RQ3 could be turned into an explicit rule for when to use transfer and tested on new stations. Since zero-shot Chronos-2 was the strongest method, the most promising direction is to fine-tune such a model on the new station in the same daily replay, with and without a retention penalty.
+
+\section{Final Remarks}
+\label{sec:c-final}
+
+For day-ahead forecasting at a new charging station, the benefit of transfer came from starting from a model trained on the other stations of the city, not from constraining how far that model may move afterwards. A large pretrained forecasting model, used without any training, beat every model trained for the task.
