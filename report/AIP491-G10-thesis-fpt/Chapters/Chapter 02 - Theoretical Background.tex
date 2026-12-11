@@ -1,0 +1,114 @@
+\chapter{Theoretical Background}
+\label{chap:theoretical_background}
+
+This chapter covers the ideas the thesis builds on: the forecasting task and its simple baselines, the neural networks used as forecasters, transfer learning and the L2-SP penalty, and time-series foundation models. It ends with the related work on EV charging and the gap it leaves.
+
+\section{Day-Ahead Forecasting at a New Charging Station}
+\label{sec:bg-task}
+
+The task is \emph{day-ahead} forecasting for a single station. At the end of day $d-1$, the forecaster predicts the energy delivered in each hour $h=0,\dots,23$ of day $d$. The output is a vector of 24 numbers, all produced at once from the same information, which is how an operator would use it to plan the next day.
+
+What makes the task hard is the short history. A station that has been open for months offers thousands of hourly values, enough to learn the shape of a typical day, the difference between weekdays and weekends and the general level of demand. A new station offers $k$ days, here between 1 and 56. With $k=1$ there are 24 values, not enough to tell even whether Monday differs from Saturday.
+
+Any method should therefore be compared with \emph{seasonal naive} forecasts, which simply repeat an earlier period~\cite{hyndman2006}. The daily version predicts each hour of tomorrow with the same hour of today, and the weekly version uses the same hour one week earlier. Such forecasts need no training, and they are a standard reference in forecast evaluation: the GIFT-Eval benchmark scales the error of every model by that of a seasonal naive forecast~\cite{aksu2024gifteval}, and Hewamalage et al.\ count missing simple baselines among the common pitfalls of evaluation~\cite{hewamalage2023}. Section~\ref{sec:bg-related} shows that a similar persistence forecast came close to the best model in one EV charging benchmark. Errors in this thesis are therefore measured relative to the daily seasonal naive forecast (Chapter~\ref{chap:results}).
+
+Forecasts also have to be checked in time order. In a \emph{prequential} evaluation, each forecast is made before its outcome is known, then scored, and only afterwards is the outcome added to the training data~\cite{dawid1984,gama2013}. A deployed forecaster works the same way: it forecasts tomorrow, sees what happened, and learns from it before the next forecast. This scheme guarantees that no forecast uses information from the period it predicts.
+
+\section{Neural Forecasting Models: GRU and DLinear}
+\label{sec:bg-models}
+
+Three networks were considered as forecasters: a GRU, an LSTM and DLinear. One of them is chosen for each dataset on development stations (Chapter~\ref{chap:methodology}). The two that were selected, the GRU and DLinear, are described here.
+
+A \emph{recurrent neural network} reads a sequence one step at a time and keeps a hidden state, a vector that summarises the steps seen so far. This suits time series, in which the meaning of a value depends on the values before it. The \emph{gated recurrent unit} (GRU) controls how the hidden state is updated with two gates~\cite{cho2014}. For an input $\mathbf x_t$ at step $t$ and the previous state $\mathbf h_{t-1}$, Eq.~\eqref{eq:gru} gives
+\begin{equation}
+\begin{aligned}
+\mathbf u_t &= \sigma(W_u\mathbf x_t+U_u\mathbf h_{t-1}+\mathbf b_u), &
+\mathbf r_t &= \sigma(W_r\mathbf x_t+U_r\mathbf h_{t-1}+\mathbf b_r),\\
+\tilde{\mathbf h}_t &= \tanh\!\big(W_h\mathbf x_t+U_h(\mathbf r_t\odot\mathbf h_{t-1})+\mathbf b_h\big), &
+\mathbf h_t &= (1-\mathbf u_t)\odot\mathbf h_{t-1}+\mathbf u_t\odot\tilde{\mathbf h}_t,
+\end{aligned}
+\label{eq:gru}
+\end{equation}
+where $W$, $U$ and $\mathbf b$ are learned weights and biases, $\sigma$ is the logistic function, which maps any number into $(0,1)$, $\tanh$ is the hyperbolic tangent, which maps into $(-1,1)$, and $\odot$ is element-wise multiplication. The reset gate $\mathbf r_t$ decides how much of the old state goes into the candidate state $\tilde{\mathbf h}_t$, and the update gate $\mathbf u_t$ decides how much of the old state the candidate replaces. With $\mathbf u_t$ near zero the memory stays almost unchanged; near one it is mostly overwritten. Gates of this kind were introduced so that recurrent networks can keep information over many steps~\cite{hochreiter1997,cho2014}. The long short-term memory network (LSTM) follows the same idea with three gates and a separate memory cell~\cite{hochreiter1997}. In a review of recurrent networks for forecasting, they were competitive but not consistently better than other models~\cite{hewamalage2021rnn}.
+
+\emph{DLinear} is much simpler~\cite{zeng2023dlinear}. It splits the input series into a \emph{trend}, computed as a moving average, and a \emph{seasonal} remainder, the series minus its trend. Each part goes through its own linear layer and the two outputs are added. There is no hidden state and no non-linear activation. With the input and output lengths used here, it also has far fewer parameters than the GRU. Zeng et al.\ found that DLinear beat several Transformer-based models on long-horizon benchmarks~\cite{zeng2023dlinear}. Whether few parameters help when a station has very little data is plausible but not established.
+
+In the literature search for this thesis, no study was found that shows which of these models transfers best between charging stations. The model is therefore chosen on development stations rather than fixed in advance.
+
+\section{Transfer Learning and Fine-Tuning}
+\label{sec:bg-transfer}
+
+In \emph{transfer learning}, a model is first trained on a \emph{source} task with plenty of data and then adapted to a \emph{target} task with little data. Here the source is the set of established stations in a city and the target is one new station in the same city. The source model has weights $\theta_{\mathrm{src}}$. The direct way to adapt it is \emph{fine-tuning}: start from $\theta_{\mathrm{src}}$ and keep training on the target's data. Two extremes surround this choice. A \emph{frozen} model uses $\theta_{\mathrm{src}}$ unchanged, and a \emph{target-only} model ignores the source and is trained from random weights on the target alone.
+
+Transfer does not always help. When source and target differ, starting from the source can give a larger error than not using it at all, an effect called \emph{negative transfer}~\cite{wang2019negative}. A target-only model is therefore a necessary baseline: transfer has helped only if it beats the same model trained on the target alone.
+
+\subsection{Freezing versus Fine-Tuning}
+\label{sec:bg-freeze}
+
+Between a frozen model and free fine-tuning there is a range of choices about how much the model may change, and outside the EV domain the best choice has been found to depend on the task. Kumar et al.\ showed that fine-tuning all weights can distort the pretrained features, so that under a shift between the fine-tuning data and the test data it can do worse than training only a new output layer on frozen features; training the output layer first and then fine-tuning everything did better than either~\cite{kumar2022lpft}. Lee et al.\ found that fine-tuning only some layers can match or beat fine-tuning all of them, and that which layers is best depends on how the target differs from the source~\cite{lee2023surgical}. How much to retain is therefore a setting to be measured for each task, not assumed.
+
+\subsection{L2-SP: Keeping the Model Close to Its Source}
+\label{sec:bg-l2sp}
+
+Freezing is all or nothing for each layer. L2-SP, proposed by Li, Grandvalet and Davoine, is a continuous alternative~\cite{li2018}. No weight is fixed; instead, the training loss gets an extra penalty that grows with the squared distance between the current weights $\theta$ and the source weights:
+\begin{equation}
+\Omega(\theta)=\frac{\alpha}{2}\,\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2 ,
+\label{eq:bg-l2sp}
+\end{equation}
+where $\alpha\ge 0$ sets the strength. The model minimises its forecasting error plus $\Omega(\theta)$. One can think of Eq.~\eqref{eq:bg-l2sp} as a spring fixed at the source weights: the model can still move to fit the target, but each step away costs something. With $\alpha=0$ there is no spring and the method is ordinary fine-tuning; as $\alpha$ grows, the model approaches the frozen source model. Li et al.\ argue that ordinary weight decay pulls weights towards zero, whereas in transfer learning the source weights are the more sensible point to stay near. In image classification, L2-SP beat fine-tuning with ordinary weight decay, more so when less target data were available~\cite{li2018}. Their experiments did not include time series, recurrent networks or charging stations, so the method has to be tested again here. Chapter~\ref{chap:methodology} writes the strength as $\lambda=\alpha/2$.
+
+Figure~\ref{fig:bg-retention} shows the three cases side by side. The blue dot is the source model, the orange star is the setting that best fits the few days of data at the new station, and the open circle is where adaptation ends. A frozen model does not move. Plain fine-tuning goes all the way to the star, so with only a few days of data it may follow noise in those days. L2-SP stops somewhere between the two; where it stops depends on $\alpha$ and on how strongly the target data pull. The figure is a sketch of the idea, not a plot of real weights.
+
+\begin{figure}[ht]
+\centering
+\resizebox{0.95\textwidth}{!}{\input{Figures/fig-retention}}
+\caption[Frozen model, L2-SP and plain fine-tuning]{Where the weights end up after adaptation for a frozen model, L2-SP and plain fine-tuning (schematic). The spring in the middle panel is the penalty of Eq.~\eqref{eq:bg-l2sp}, which pulls the weights back towards $\theta_{\mathrm{src}}$.}
+\label{fig:bg-retention}
+\end{figure}
+
+L2-SP can also be read in probabilistic terms: the penalty is a prior belief that the target weights lie near the source weights. If the training loss is a sum over $N$ examples, the prior loses relative weight as $N$ grows~\cite{bishop2006}, so a station with more data would lean less on the source. This suggests, without proving it, that the best strength may fall as a station collects data. The loss used in this thesis is an average rather than a sum (Chapter~\ref{chap:methodology}), so this weakening does not happen by itself. It has to be built in explicitly, which is what the adaptive schedule for $\lambda$ tested in this thesis does.
+
+The strength is usually chosen by trying a grid of values on validation data and keeping the best~\cite{bergstra2012,li2018}. Harvey et al.\ criticised this for its cost and its fixed list of candidates, and proposed learning the strength with a data term that depends on the number of examples~\cite{harvey2024dataemph}. In a related study, once every method was tuned at every dataset size, the gains from informative priors over plain initialisation were negligible on some datasets and larger on others~\cite{harvey2024priors}. Penalties can also act on the model's internal features instead of its weights~\cite{mukhoti2024ldifs}. This thesis uses the weight-space form, which is defined in a published method and needs no constant other than its strength.
+
+\section{Time-Series Foundation Models and Zero-Shot Forecasting}
+\label{sec:bg-tsfm}
+
+A \emph{time-series foundation model} is a large network pretrained on a very large collection of series from many domains. It can forecast a series it has never seen from that series' recent history, with no further training. Using it this way is called \emph{zero-shot} forecasting. For a new station this is attractive, since nothing has to be trained on the station's data.
+
+Chronos is one family of such models. It scales each input series by its mean absolute value, so that series of very different size look alike to the model, and it was pretrained on a large set of public series~\cite{ansari2024chronos}. Chronos-2 extends it~\cite{ansari2025chronos2}. The real univariate pretraining datasets listed in the Chronos-2 paper do not include UrbanEV or CHARGED~\cite{ansari2025chronos2}, so the stations used here are not known to be in its training data.
+
+The evidence on EV data is still thin. A preprint by Yanes-Pulido and Rodrigues reports that zero-shot Chronos-2 outperformed trained deep models on UrbanEV at horizons of 3 to 12 hours; its baseline numbers differ from those in the UrbanEV paper, and it does not look at short histories or seasonal naive forecasts~\cite{yanes2026}. On a broad energy benchmark, zero-shot Chronos-2 with extra input variables had the lowest median error among the models compared~\cite{obermeier2026fets}. TimesFM has been fine-tuned for EV charging load~\cite{bao2026timesfm}. A trained transfer method that cannot beat zero-shot Chronos-2 at the same history length would be hard to justify, so Chronos-2 is included as a baseline. It is used zero-shot only.
+
+\section{Related Work on Cold-Start EV Charging Forecasting}
+\label{sec:bg-related}
+
+Table~\ref{tab:bg-ev} lists the EV charging studies closest to this thesis. All of them transfer or adapt a model to a target with little data.
+
+\begin{table}[H]
+\centering
+\small
+\caption[EV charging studies with transfer for data-scarce targets]{EV charging studies that use transfer or adaptation for targets with little data. ``Abstract'' means that only the abstract of the study was available.}
+\label{tab:bg-ev}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.22\linewidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.27\linewidth}}
+\toprule
+Study & Setting and target data & How the source model is adapted \\
+\midrule
+Banda et al.~\cite{banda2021} & Residential to commercial stations, hourly; target data from 12\,h to several thousand hours & Different freezing strategies compared \\
+Narayana Gowda et al.~\cite{gowda2026} & Aggregate load, 1\,h ahead; 10 or 20 target days & Full fine-tuning and meta-learning (MAML); no retention penalty \\
+Ali et al.~\cite{ali2024} & Site-level probabilistic forecasts, 1--24\,h ahead; two weeks to six months at two target sites & Output layers replaced \\
+Zafar et al.~\cite{zafar2025} & Clustered user loads, day-ahead; about 98 target training days & Output layers replaced \\
+MIK-TST~\cite{zhou2025miktst} (preprint) & 26 stations in Boulder, five new targets with a small amount of early data & Freezing and fine-tuning described but not compared \\
+STDeepSeek~\cite{gu2026stdeepseek} (abstract) & 124 stations in Shenzhen; data-rich, few-shot and zero-shot scenarios & Parameter-efficient tuning with proximally regularised online updates \\
+Li et al.~\cite{li2026behavior} (preprint) & 10 stations, 1\,h and 4\,h probabilistic forecasts, online & Learning rate scaled by a behaviour-drift signal; no pull towards the source \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+These studies differ from this thesis in ways that matter. Most forecast one step or a few hours ahead, not a full day. The target history ranges from 12 hours to several months across studies; Banda et al.\ varied it widely, the others report one or a few amounts. Their baselines are mostly other deep or tree-based models trained on the target, and none of the studies whose baselines could be checked includes a seasonal naive forecast or a zero-shot foundation model. Most adapt the source model through discrete choices, such as which layers to freeze or replace. The two that use a continuous mechanism, STDeepSeek and Li et al., do not vary its strength with the amount of target history.
+
+The dataset papers contain related experiments as well. CHARGED reports a federated transfer experiment with fine-tuning on half of each test client's data, shown only as normalised error curves, with signs of overfitting as adaptation went on~\cite{charged2025}. Neither UrbanEV nor CHARGED includes a seasonal naive or historical-average baseline~\cite{urbanev2025,charged2025}. Simple forecasts can still be strong on such data: in UrbanEV's benchmark on aggregated zones, repeating the last observation was nearly as accurate as the best model at a 3-hour horizon~\cite{urbanev2025}. A preprint comparing several model families on four public datasets also found that the best station-level model differed between cities~\cite{kyriakopoulos2025}.
+
+\section{Summary and Research Motivation}
+\label{sec:bg-gap}
+
+The review supports the three gaps named in Section~\ref{sec:litreview}. Work outside the EV domain shows that the right amount of retention depends on the task, but none of the studies found reports how the best L2-SP strength changes with the amount of target data, for EV charging or otherwise; this is RQ2. The EV studies do not compare transfer with seasonal naive forecasts and zero-shot foundation models in one experiment; this is RQ1. And they report averages, not which stations gain or lose; this is RQ3. Chapter~\ref{chap:data_processing} describes the data on which these questions are answered.

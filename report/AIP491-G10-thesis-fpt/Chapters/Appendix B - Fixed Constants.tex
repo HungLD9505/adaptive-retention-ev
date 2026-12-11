@@ -1,0 +1,36 @@
+\chapter{Fixed Constants}
+\label{app:constants}
+
+Most settings in this thesis were tuned or selected on development stations (Chapter~\ref{chap:methodology}). Table~\ref{tab:b-constants} lists the numbers that were fixed instead, with the reason for each. All of them were fixed before the final runs.
+
+{\small\renewcommand{\baselinestretch}{1}\selectfont
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.30\linewidth}>{\raggedright\arraybackslash}p{0.64\linewidth}@{}}
+\caption[Fixed constants and their reasons]{Numbers that were fixed rather than tuned, and the reason for each.}
+\label{tab:b-constants}\\
+\toprule
+Constant & Reason \\
+\midrule
+\endfirsthead
+\toprule
+Constant & Reason \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+12, 24, 7, 168 & Units of time: five-minute steps per hour, hours per day, days per week, hours per week. \\
+24\,h input window, 1\,h step & One source model can serve every $k\ge 2$; a longer window would leave no training pair at small $k$. \\
+Two-layer head of width 64, clipping at 0 & A small head on top of the backbone; energy cannot be negative. \\
+Weekly naive fallback to the daily naive forecast & Lets the weekly rule forecast before a week of history exists. \\
+$k\in\{1,2,4,7,14,28,56\}$ & Dense at the start where transfer may matter most~\cite{banda2021}; includes two weeks~\cite{ali2024}; close to evenly spaced on a log scale~\cite{viering2022}; 56 is the longest doubling of one week that fits before $T_0$. \\
+$T_0$ at the midpoint of each dataset & Two nearly equal halves for pretraining and evaluation. \\
+Split thresholds 0.6 and 0.8 & About 60/20/20\% of stations for source, development and test. \\
+DLinear moving-average kernel 5 & The original kernel of 25~\cite{zeng2023dlinear} is longer than the 24-step input. \\
+Pretraining learning rate $10^{-3}$, batch of 2048 windows; 128 windows per adaptation step & The pretraining learning rate was fixed so that source models could be cached for each hidden size and pretraining length and reused across tuning trials; the batch sizes were fixed as well, while the adaptation learning rate and step counts were tuned. \\
+5 final seeds, 3 development seeds & Compute budget. No sensitivity check with more seeds was run. \\
+4 grid values per power of ten; start range $10^{-4}$ to $10^{3}$; up to 3 extensions & Compute budget for the $\lambda$ search; the extensions let the range grow when an end was not reached. No check with a denser grid was run. \\
+15 TPE trials, 50 tuning stations, objective over $k\in\{2,7,28\}$ & Compute budget for tuning. \\
+Backbone tie rule DLinear $<$ GRU $<$ LSTM, tolerance 0 & Prefers the simpler backbone only in an exact tie. \\
+At least 6 stations per paired comparison; at least 10 per correlation & Six is the smallest number at which a two-sided sign test can reach $p<0.05$; ten is a minimum for a rank correlation. \\
+95\% confidence level, power 0.80, $\alpha=0.05$ & Conventional values. \\
+\end{longtable}
+}
