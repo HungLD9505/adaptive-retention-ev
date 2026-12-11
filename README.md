@@ -1,55 +1,41 @@
 <h1 align="center">Adaptive Transfer Learning for Cold-Start<br>Electric Vehicle Charging Demand Forecasting</h1>
 
-<p align="center">GRU transfer forecasting with limited target history, explicit source retention and online expert weighting.</p>
+<p align="center">Day-ahead forecasting for a new charging station that has only a few days of history, using models trained on other stations.</p>
 
 <p align="center">
-  <a href="report/confirmation-review-20261113/adaptive-transfer-learning-ev.pdf"><strong>Read the paper</strong></a> ·
-  <a href="report/confirmation-review-20261113/README.md">LaTeX source</a> ·
-  <a href="docs/reports/README.md">Results &amp; evidence</a> ·
-  <a href="data/README.md">Data setup</a> ·
-  <a href="#reproduce">Reproduce</a>
+  <a href="docs/data/COLDSTART_PIPELINE.md">Cold-start pipeline</a> ·
+  <a href="https://github.com/HungLD9505/adaptive-retention-ev/releases">Run outputs</a> ·
+  <a href="data/README.md">Data setup</a>
 </p>
 
-## Research question
+## Current study (cold-start rework, #139 / #141)
 
-When does knowledge from established charging locations remain useful for a
-low-history target, and when should its influence decrease? We study source
-initialization, latent retention, retention selection and adaptive fusion,
-using separate controls to assess each mechanism.
+One pre-registered experiment answers three questions on UrbanEV (Shenzhen)
+and CHARGED (five cities pooled, Shenzhen reported separately):
 
-The [paper](report/confirmation-review-20261113/adaptive-transfer-learning-ev.pdf)
-presents the methods, experiments and uncertainty analysis. Earlier reports and
-supporting evidence are available through the [report index](report/README.md).
+1. How much does transfer from source stations help a new station with
+   k ∈ {1, 2, 4, 7, 14, 28, 56} days of history?
+2. Does keeping the fine-tuned model close to the source model (L2-SP) help,
+   compared with plain fine-tuning?
+3. Which station characteristics predict how much a station gains from transfer?
 
-| Setting | Protocol |
-|---|---|
-| Forecast | Previous 24 hourly observations → next 24 hourly energy values |
-| Data | UrbanEV/SZH and six CHARGED city namespaces |
-| Initial target history | 7, 14 or 28 days, simulated on existing dataset identifiers |
-| Evaluation | 90 scheduled daily origins; scoring and updates require complete arrived labels |
-| Core model | Source-initialized GRU with a frozen source reference for latent retention |
+Baselines are seasonal naive, a target-only model, the frozen source model and
+Chronos-2 zero-shot. Final settings were locked before the Final runs; the
+locked configurations are tagged `coldstart-final-urbanev-v*` and
+`coldstart-final-charged-v1` (analysis plan: `docs/data/COLDSTART_ANALYSIS_PLAN.md`), and the Final
+outputs are attached to the `runs-final-urbanev-v1` and `runs-final-charged-v1` releases.
 
-## Findings
+The thesis (FPT capstone template) is in PR #143 under
+`report/AIP491-G10-thesis-fpt/`.
 
-| Evidence scope | Observed result | Interpretation |
-|---|---|---|
-| [Calibrated transfer, 12 Development IDs](docs/reports/issue99-history-review-20261110/handoff.md) | Source fine-tuning reduces MAE by **29.8–33.4%** versus calibrated target-only training across the three history budgets. | Supports transfer under the tested protocol. Separate backbone comparisons support GRU as a compact, competitive choice, with no model best in every comparison. |
-| [Historical retention selection](report/Adaptive_Retention_Report.pdf) | Confidence-guided retention beats Fixed in **9/21** namespace–history groups. | Retention-selection gains are conditional. |
-| [Historical two-expert fusion](docs/reports/issue99-full-scope-20261110/handoff.md) | Adaptive and matched static fusion each beat single Fixed in **18/21** groups. Adaptive beats static in **12/21** and loses in nine. | Complementary forecasts explain much of the gain; the additional weighting benefit is mixed. |
-| [Locked 46-ID evaluation, 14-day history](docs/reports/issue119-confirmation-20261113/README.md) | Adaptive mean percentage reductions across seven namespaces: **0.6653% vs Fixed**, **0.3610% vs static**. Both primary intervals include zero. | Superiority to both controls **was not confirmed**. Four strict identifier-level wins against Fixed are approximately 1.43 × 10⁻⁹ kWh and have no practical significance. |
-| [Bounded weighting replay, 12 previously evaluated Development IDs](docs/reports/issue123-bounded-weighting-20261113/README.md) | Best new candidate AdaHedge: 3.284880 kWh MAE; single Fixed: **3.267000**. | AdaHedge improves on the original adaptive/static mixtures but remains worse than Fixed, so the prespecified criterion for further evaluation **was not met**. |
+The earlier retention/fusion study and its manuscripts were removed from this
+branch on 2026-12-11. They remain in git history and under the tag
+`archive/pre-cleanup-dev-20261211`.
 
-The 21 historical groups reuse identifiers, seeds and history windows; they are
-descriptive aggregates. The 46 IDs are new relative to the audited recorded uses,
-with unresolved unrecorded exposure and physical-site aliases. Shared historical
-dates and unequal computational budgets limit generalization and fair cost
-comparisons. Full reproduction also requires the separately stored run artifacts.
-See the [evidence limits](RELEASE_SCOPE.md) and
-[reviewed manuscript](report/confirmation-review-20261113/adaptive-transfer-learning-ev.pdf).
+## Earlier study: retention and fusion implementation
 
-## Method and implementation
-
-Retention selection changes the training coefficient **λ**. Two-expert fusion
+The sections below describe the earlier study's code, which is still in the
+repository. Retention selection changes the training coefficient **λ**. Two-expert fusion
 keeps the stable/fast coefficients fixed and changes their forecast weights
 **w**. The paper reports both mechanisms and their matched controls separately.
 
@@ -105,11 +91,9 @@ execution is retained at `evidence/primary-final-20261027-v2`.
 | `ev_runner/` | Delayed-label replay, updates, saved state and resume |
 | `ev_baselines/`, `ev_evaluation/` | Forecasting controls, metrics, paired comparisons and verification |
 | `experiments/`, `tools/`, `configs/`, `notebooks/` | Study entry points, CLIs, execution locks and notebooks |
-| `report/` | Current and historical manuscripts, editable source, figures and result tables |
 | `docs/`, `data/`, `tests/` | Contracts/evidence, source and distribution catalogues, regression/artifact checks |
 
 [Documentation](docs/README.md) ·
 [Experiment entry points](experiments/README.md) ·
-[Report 1 method reference](adaptive_retention_report_1.pdf) ·
 [Contribution workflow](docs/WORKFLOW.md) ·
 [Working rules](AGENTS.md)
