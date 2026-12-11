@@ -118,7 +118,9 @@ A logarithmic grid is used because the effect of $\lambda$ depends on its order 
 \qquad \lambda_{\mathrm{best}}=\arg\min_{\lambda\in\Lambda}\bar E(\lambda).
 \label{eq:onese}
 \end{equation}
-This is the one-standard-error rule~\cite{hastie2009}. All values whose error is within one standard error of the best are treated as equally good, because the data cannot tell them apart, and among them the largest $\lambda$ is chosen, which keeps the model closest to the source. This reduces the chance that $\lambda^*$ is chosen by noise, at the cost of sometimes choosing a slightly stronger penalty than the best one. The procedure is repeated for three development seeds, and the value used in the final evaluation is the geometric median of the three. Algorithm~\ref{alg:m-lambda} summarises the procedure.
+This is the one-standard-error rule~\cite{hastie2009}. All values whose error is within one standard error of the best are treated as equally good, because the data cannot tell them apart, and among them the largest $\lambda$ is chosen, which keeps the model closest to the source. This reduces the chance that $\lambda^*$ is chosen by noise, at the cost of sometimes choosing a slightly stronger penalty than the best one. The procedure is repeated for three development seeds, and the value used in the final evaluation is the geometric median of the three, which for three values is simply the middle one. Algorithm~\ref{alg:m-lambda} summarises the procedure.
+
+\paragraph{How to read a value of $\lambda$.} The values of $\lambda$ that come out of this procedure range from about $0.1$ to $10^5$, and such numbers can look arbitrary. They are not chosen by hand: every candidate is a point $10^{j/4}$ of the grid in Eq.~\eqref{eq:grid}, so that, for example, $177.8=10^{2.25}$ and $0.562=10^{-0.25}$, and the value kept is the output of Eqs.~\eqref{eq:bracket}--\eqref{eq:onese}. Their size also has no direct meaning on its own. The penalty in Eq.~\eqref{eq:l2sp} is $\lambda$ times the \emph{sum} of the squared changes of all weights, and during fine-tuning with a small learning rate each weight changes only slightly, so this sum is very small. A value such as $\lambda=0.01$ therefore makes the penalty negligible and behaves like plain fine-tuning, while a value of the order of $10^3$ makes moving away from the source expensive and behaves almost like the frozen model. The only way to know where a given value falls is to compare it with these two extremes, which is exactly what Step~1 does. This is also why the search covers many orders of magnitude, from $10^{-5}$ to $10^{6}$ in practice, instead of a few hand-picked values.
 
 \begin{algorithm}[H]
 \caption{Choosing $\lambda^*(k)$ on development stations for one dataset}
@@ -133,6 +135,30 @@ This is the one-standard-error rule~\cite{hastie2009}. All values whose error is
 \State For each $k$, fix $\lambda^*(k)$ as the geometric median over the development seeds
 \end{algorithmic}
 \end{algorithm}
+
+\paragraph{Values chosen on the development stations.} Table~\ref{tab:m-lambda} shows, for every history length, the value chosen with each development seed and the value fixed for the final evaluation. On CHARGED, the chosen values lie between $10^{-0.75}$ and $10^{0}$ for every $k$, in the range where the penalty is weak to moderate. On UrbanEV, the values for $k\le 14$ are much larger, between $10^{1}$ and $10^{3}$, which places L2-SP close to the frozen model. The reason lies in Step~1. On the UrbanEV development stations, the median difference between L2-SP and plain fine-tuning could not be distinguished from zero for every value up to $10^{0}$, $10^{1}$ or $10^{2}$, depending on the seed and $k$, so the grid for these history lengths started at one of these values, and the one-standard-error rule then moved to the largest value within one standard error. At the same time, the average error over the development stations was clearly lower at small $\lambda$: at $k=1$, the geometric mean of the relative error was $0.729$ at $\lambda=0.01$ and $0.756$ at $\lambda=10$. The median station hardly changed, while the average reflected the stations that changed more. The bracketing rule looks only at the median, so it treated these values as equivalent. Chapter~\ref{chap:results} shows the consequence on the test stations and discusses it as a limitation of the selection procedure.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Penalty strength $\lambda^*(k)$ chosen on the development stations with each of the three development seeds, and the value fixed for the final evaluation (the middle of the three). Values are written as powers of ten, $10^{x}$, because every candidate is a point of the grid in Eq.~\eqref{eq:grid}.}
+\label{tab:m-lambda}
+\begin{tabular}{rcccccccc}
+\toprule
+ & \multicolumn{4}{c}{UrbanEV} & \multicolumn{4}{c}{CHARGED (five cities)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+$k$ & seed 0 & seed 1 & seed 2 & fixed & seed 0 & seed 1 & seed 2 & fixed \\
+\midrule
+1  & $10^{2.5}$  & $10^{2}$   & $10^{2}$    & $10^{2}$    & $10^{-0.25}$ & $10^{0}$     & $10^{1.25}$  & $10^{0}$ \\
+2  & $10^{1.25}$ & $10^{2}$   & $10^{2}$    & $10^{2}$    & $10^{-0.5}$  & $10^{-0.5}$  & $10^{0.25}$  & $10^{-0.5}$ \\
+4  & $10^{3}$    & $10^{5}$   & $10^{2.25}$ & $10^{3}$    & $10^{-0.5}$  & $10^{-0.5}$  & $10^{-0.25}$ & $10^{-0.5}$ \\
+7  & $10^{1.5}$  & $10^{2.25}$& $10^{2.25}$ & $10^{2.25}$ & $10^{-0.5}$  & $10^{-0.5}$  & $10^{0.25}$  & $10^{-0.5}$ \\
+14 & $10^{1.5}$  & $10^{1}$   & $10^{1}$    & $10^{1}$    & $10^{0.25}$  & $10^{-0.5}$  & $10^{-0.5}$  & $10^{-0.5}$ \\
+28 & $10^{-1}$   & $10^{-0.25}$& $10^{0.25}$& $10^{-0.25}$& $10^{-0.75}$ & $10^{-0.75}$ & $10^{-0.5}$  & $10^{-0.75}$ \\
+56 & $10^{-1}$   & $10^{-0.25}$& $10^{0.25}$& $10^{-0.25}$& $10^{-0.25}$ & $10^{-0.25}$ & $10^{0.25}$  & $10^{-0.25}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \paragraph{The adaptive schedule.} L2-SP fine-tuning (M8) uses $\lambda^*(k)$ for the whole replay, even though the station keeps collecting data: a station that starts with $k=7$ days has 37 days after one month. Section~\ref{sec:bg-l2sp} explained why the best penalty may become smaller as data accumulate. The adaptive method (M9) follows this idea without adding any new constant. After $\tau$ evaluation days, a station that started with $k$ days has $n=k+\tau$ days, and the penalty strength is read off the curve of development values at $n$:
 \begin{equation}
@@ -185,7 +211,12 @@ Two further methods are not candidates for deployment but references that help i
 \section{Training Setup and Implementation}
 \label{sec:m-setup}
 
-Table~\ref{tab:m-train} collects the training settings. The settings that most affect adaptation to a new station, namely the learning rate, the network size and the numbers of initial and daily steps, were not chosen by hand. They were tuned with the Tree-structured Parzen Estimator~\cite{bergstra2011} in the Optuna library~\cite{akiba2019}, which tries settings one after another and concentrates new trials where earlier ones went well. Tuning was done separately for each dataset on 50 development stations, with 15 trials per study. Fine-tuning was tuned for each of the three backbones, and the chosen settings were then shared by all methods that start from the source model. The target-only model was tuned separately with the same number of trials, so that it is not disadvantaged by settings chosen for another method. In this way, the settings that affect the results are chosen by a search on development data, either by tuning or by the grid search for $\lambda$ of Section~\ref{sec:m-lambda}, rather than set by hand. The few numbers that remain fixed, such as the 24-hour input window or the four grid values per power of ten, are budgets or units of time, and each is listed with its reason in the appendix.
+Table~\ref{tab:m-train} collects the training settings. The settings that most affect adaptation to a new station, namely the learning rate, the network size and the numbers of initial and daily steps, were not chosen by hand. They were tuned with the Tree-structured Parzen Estimator (TPE)~\cite{bergstra2011} in the Optuna library~\cite{akiba2019}. TPE is a refinement of random search: instead of drawing every new setting at random, it uses the trials already run to decide where to look next. It splits the finished trials into a better group, whose error $y$ is below a threshold $y^{*}$, and a worse group, and estimates the density of the settings $x$ in each group,
+\begin{equation}
+\ell(x)=p\big(x\mid y<y^{*}\big),\qquad g(x)=p\big(x\mid y\ge y^{*}\big).
+\label{eq:tpe}
+\end{equation}
+The next setting tried is the one that maximises $\ell(x)/g(x)$, that is, a setting that resembles the good trials and differs from the poor ones~\cite{bergstra2011}. The search ranges are fixed in advance (Table~\ref{tab:m-train}), so TPE only decides which settings inside them to try. Tuning was done separately for each dataset on 50 development stations, with 15 trials per study. Fine-tuning was tuned for each of the three backbones, and the chosen settings were then shared by all methods that start from the source model. The target-only model was tuned separately with the same number of trials, so that it is not disadvantaged by settings chosen for another method. In this way, the settings that affect the results are chosen by a search on development data, either by tuning or by the grid search for $\lambda$ of Section~\ref{sec:m-lambda}, rather than set by hand. The few numbers that remain fixed, such as the 24-hour input window or the four grid values per power of ten, are budgets or units of time, and each is listed with its reason in the appendix.
 
 \begin{table}[H]
 \centering
