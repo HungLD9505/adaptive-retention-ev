@@ -1,7 +1,7 @@
 \chapter{Data Processing}
 \label{chap:data_processing}
 
-This chapter describes the data used in the experiments and how they were prepared. It first introduces the two public datasets, summarises their size and shows what the data look like. It then explains how the raw records were turned into clean hourly series, which stations were removed and why, and which inputs and features the models receive. The last part describes how stations and time periods were divided, so that every method is trained and evaluated under the same conditions.
+This chapter describes the two datasets and how we prepared them: how the raw records became hourly series, which stations we removed and why, what the models receive as input, and how we divided stations and time so that every method is trained and scored under the same conditions.
 
 \section{Dataset Description}
 \label{sec:data-description}
@@ -9,21 +9,21 @@ This chapter describes the data used in the experiments and how they were prepar
 \subsection{UrbanEV and CHARGED}
 \label{sec:data-sources}
 
-Two public datasets are used, both published in 2025. \textbf{UrbanEV} contains charging records from stations in Shenzhen, China, from 1 September 2022 to 28 February 2023, with one value every five minutes per station~\cite{urbanev2025}. The energy value in UrbanEV is not measured by a meter: the publisher estimates it from the charging duration and the rated power of the chargers~\cite{urbanev2025}. The dataset is also released as aggregates over zones of the city, on which the UrbanEV benchmark is defined, but this thesis uses the station-level release because the task concerns individual stations.
+We use two public datasets, both published in 2025. \textbf{UrbanEV} contains charging records from stations in Shenzhen, China, from 1 September 2022 to 28 February 2023, with one value every five minutes per station~\cite{urbanev2025}. The energy value in UrbanEV is not measured by a meter: the publisher estimates it from the charging duration and the rated power of the chargers~\cite{urbanev2025}. The dataset is also released as aggregates over zones of the city, on which the UrbanEV benchmark is defined, but we use the station-level release because the task is about individual stations.
 
 \textbf{CHARGED} contains hourly charging energy from 1 April to 30 September 2023 for six cities: Amsterdam (AMS), Johannesburg (JHB), Los Angeles (LOA), Melbourne (MEL), S\~ao Paulo (SPO) and Shenzhen (SZH)~\cite{charged2025}. A CHARGED ``site'' is a group of nearby chargers; for simplicity we call it a station, as in UrbanEV. The publisher reports that about 11.7\% of the values were filled in by interpolation or by copying neighbouring values, yet every value in the release is marked as valid~\cite{charged2025}. In CHARGED, a valid value therefore means a value that is present in the release, not necessarily one that was observed. This cannot be undone from the released files and is discussed as a limitation in Chapter~\ref{chap:results}.
 
-The two datasets are kept completely separate in this thesis. No model is trained on one dataset and evaluated on the other. Both contain stations in Shenzhen, but from different periods and different sources, so CHARGED-SZH is not treated as extra data for UrbanEV. The only things carried from one dataset to the other are learned rules, namely the choice of the penalty strength $\lambda$ (RQ2) and the direction of the station-level associations (RQ3). Within CHARGED, results for the five cities AMS, JHB, LOA, MEL and SPO are pooled. Shenzhen (CHARGED-SZH) is reported separately, because it covers the same city as UrbanEV; for the same reason it is not used when the penalty strength $\lambda$ is chosen for CHARGED (Chapter~\ref{chap:methodology}).
+We keep the two datasets separate: no model is trained on one and evaluated on the other. Both contain stations in Shenzhen, but from different periods and different sources, so CHARGED-SZH is not treated as extra data for UrbanEV. The only things carried from one dataset to the other are learned rules, namely the choice of the penalty strength $\lambda$ (RQ2) and the direction of the station-level associations (RQ3). Within CHARGED, we pool the results of the five cities AMS, JHB, LOA, MEL and SPO; JHB and SPO have only 2 and 5 test stations (Table~\ref{tab:data-roles}), too few to report on their own. Shenzhen (CHARGED-SZH) is reported separately because it covers the same city as UrbanEV, and for the same reason it is left out when the penalty strength $\lambda$ is chosen for CHARGED (Chapter~\ref{chap:methodology}).
 
 \subsection{Statistical Overview}
 \label{sec:data-stats}
 
-Table~\ref{tab:data-stats} summarises the two datasets after cleaning. Each dataset covers about six months. The first half is used to train the source model and the second half to evaluate the forecasts, as explained in Section~\ref{sec:data-split}. UrbanEV contributes 1,495 usable stations from one city, and CHARGED contributes 2,260 usable stations from six cities, although the cities differ greatly in size: Amsterdam and Shenzhen together account for most of the CHARGED stations.
+Table~\ref{tab:data-stats} summarises the datasets after cleaning. Each covers about six months; the first half is used to train the source model and the second half to evaluate the forecasts (Section~\ref{sec:data-split}). UrbanEV has 1,495 usable stations in one city. CHARGED has 2,260 in six cities, but most of them are in Amsterdam and Shenzhen.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Overview of the two datasets after cleaning. Station counts are those kept after the exclusion rule of Section~\ref{sec:data-cleaning}; the split into source, development and test stations is described in Section~\ref{sec:data-split}.}
+\caption[Overview of the two datasets]{Overview of the two datasets after cleaning. Station counts are those kept after the exclusion rule of Section~\ref{sec:data-cleaning}; the split into source, development and test stations is described in Section~\ref{sec:data-split}.}
 \label{tab:data-stats}
 \begin{tabular}{lcc}
 \toprule
@@ -41,24 +41,24 @@ Source / development / test stations & 949 / 285 / 261 & 1,399 / 426 / 435 \\
 \end{tabular}
 \end{table}
 
-\subsection{Data Visualization}
+\subsection{Data Visualisation}
 \label{sec:data-vis}
 
-Figure~\ref{fig:data-examples} shows two weeks of hourly energy for four stations: a busy one and a sparse one from UrbanEV, and the same from CHARGED Amsterdam. The busy stations deliver energy in almost every hour and follow a visible daily cycle. The sparse stations are idle for long stretches and charge in short, irregular bursts. A forecasting method has to handle both kinds of station, and a few days of history from a sparse station give very little information about its typical day. The figure also shows traces of how each dataset was produced. In UrbanEV, the flat plateaus are consistent with energy being estimated from charging duration and rated power. In CHARGED, the straight ramps and constant stretches are consistent with the filling of missing values reported by the publisher.
+Figure~\ref{fig:data-examples} shows two weeks of hourly energy at four stations, a busy and a sparse one from UrbanEV and from CHARGED Amsterdam. The busy stations deliver energy in almost every hour; the UrbanEV one follows a visible daily cycle, while the Amsterdam one charges at a fairly steady level. The sparse stations are idle for long stretches and charge in short, irregular bursts. A few days from such a station say very little about its typical day. The figure also shows traces of how each dataset was produced. In UrbanEV, the flat plateaus are consistent with energy being estimated from charging duration and rated power. In CHARGED, the straight ramps and constant stretches are consistent with the filling of missing values reported by the publisher.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{Images/ch3-example-stations.pdf}
-\caption{Hourly charging energy of a busy station (top) and a sparse station (bottom) from UrbanEV (left, October 2022) and CHARGED Amsterdam (right, May 2023) over two weeks. Gaps in a line are missing hours.}
+\caption[Hourly charging energy of a busy and a sparse station]{Hourly charging energy of a busy station (top) and a sparse station (bottom) from UrbanEV (left, October 2022) and CHARGED Amsterdam (right, May 2023) over two weeks. Gaps in a line are missing hours.}
 \label{fig:data-examples}
 \end{figure}
 
-Figure~\ref{fig:data-profile} compares the average shape of a day across the datasets and cities. Each station's series is first divided by its own mean, so that large stations do not dominate the average. The shapes differ clearly between cities: some are almost flat over the day, while others have a pronounced peak at a time that depends on the city. This is one reason why the source model for a new station is trained on stations from the same city, and it also motivates one of the station features used for RQ3, which measures how similar a station's daily profile is to that of its city (Section~\ref{sec:data-features}).
+Figure~\ref{fig:data-profile} compares the average shape of a day across datasets and cities, after dividing each station's series by its own mean so that large stations do not dominate. Most curves are close to flat, with somewhat more charging at night in UrbanEV and CHARGED-SZH. Los Angeles and Melbourne stand out, with clear peaks at different times of day. Because the daily shape depends on the city, the source model for a new station is trained on stations of the same city. The same observation motivates one of the RQ3 features, the similarity between a station's daily profile and its city's (Section~\ref{sec:data-features}).
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{Images/ch3-daily-profile.pdf}
-\caption{Average daily profile of hourly charging energy for UrbanEV and each CHARGED city. Each station's series is divided by its mean over valid hours, and the scaled values are averaged per hour of the day over all stations and days. Hours follow the timestamps of each release.}
+\caption[Average daily profile of charging energy per city]{Average daily profile of hourly charging energy for UrbanEV and each CHARGED city. Each station's series is divided by its mean over valid hours, and the scaled values are averaged per hour of the day over all stations and days. Hours follow the timestamps of each release.}
 \label{fig:data-profile}
 \end{figure}
 
@@ -78,12 +78,12 @@ where $x_{s,t,j}$ is the energy in the $j$-th five-minute interval of hour $t$ a
 
 \paragraph{Removing unusable stations.} Some stations cannot be forecast or scored in a meaningful way, so they are removed. Each station is checked against five reasons in the following order and is counted under the first reason that applies. A station with \emph{no valid hour} has no data at all. A station with a \emph{constant series}, which includes stations that never deliver any energy, has nothing to forecast. A station whose series is an \emph{exact duplicate} of another station's over the whole period is kept only once; otherwise one copy could end up among the training stations and the other among the test stations, so that the test series would effectively be seen during training. A station with \emph{no evaluation hour} has no hour after the cut date at which both the actual value and the value 24 hours earlier are valid, so no forecast could be scored. Finally, a station whose daily seasonal naive forecast has \emph{zero error} over the evaluation period cannot be scored with the relative error used in this thesis, which divides by that error. The last two reasons look at the evaluation period, which is unavoidable for the error measure to be defined, and they apply equally to all methods.
 
-Table~\ref{tab:data-exclusions} gives the counts. Constant series are by far the most common reason in CHARGED, especially in Amsterdam and Shenzhen, and all 248 exact duplicates are in Amsterdam.
+Table~\ref{tab:data-exclusions} gives the counts. In CHARGED, constant series are by far the most common reason, mainly in Amsterdam and Shenzhen, and all 248 duplicates are in Amsterdam. In UrbanEV the largest group, 91 stations, has no usable hour after the cut date.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Stations removed for each reason and stations kept, per dataset and city.}
+\caption[Stations removed and kept, per dataset and city]{Stations removed for each reason and stations kept, per dataset and city.}
 \label{tab:data-exclusions}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{llcccccc}
@@ -109,18 +109,18 @@ c_s=\frac{1}{|V_s|}\sum_{t\in V_s}|y_{s,t}|,\qquad
 \tilde y_{s,t}=\frac{y_{s,t}}{c_s},
 \label{eq:scale}
 \end{equation}
-where $V_s$ is the set of valid hours used for scaling and $\tilde y_{s,t}$ is the scaled value. If a station's values in $V_s$ are all zero, $c_s$ is set to 1, as in the Chronos code. For a source station, $V_s$ contains all its valid hours before the cut date. For a new station, $V_s$ contains only the valid hours of its $k$ days of history, so the scale is computed from information that would really be available, and it is kept fixed afterwards. Forecasts are multiplied back by $c_s$ before they are scored.
+where $V_s$ is the set of valid hours used for scaling and $\tilde y_{s,t}$ is the scaled value. If $V_s$ is empty or all its values are zero, $c_s$ is set to 1, as in the Chronos code. For a source station, $V_s$ contains all its valid hours before the cut date. For a new station, $V_s$ contains only the valid hours of its $k$ days of history, so the scale is computed from information that would really be available, and it is kept fixed afterwards. Forecasts are multiplied back by $c_s$ before they are scored.
 
 \section{Feature Extraction}
 \label{sec:data-features}
 
-The models do not use hand-crafted features from other sources such as weather or prices; they work from the station's own energy values and the calendar. To forecast day $d$, a model reads the previous day's 24 scaled values together with a mask that marks which of them are missing, and a calendar description of day $d$:
+The models use no external inputs such as weather or prices, only the station's own energy values and the calendar. To forecast day $d$, a model reads the previous day's 24 scaled values with a mask that marks the missing ones, and a calendar vector:
 \begin{equation}
 \mathbf{x}_{s,d}=\big[\tilde y_{s,d-1,0:23}\,;\,m_{s,d-1,0:23}\big],\qquad
-\mathbf{z}_{d}=\big[\mathrm{onehot}_{24}(h)\,;\,\mathrm{onehot}_{7}(\mathrm{dow}(d))\,;\,\mathrm{hol}(d)\big].
+\mathbf{q}_{d}=\big[\mathrm{onehot}_{24}(h_0)\,;\,\mathrm{onehot}_{7}(\mathrm{dow}(d))\,;\,\mathrm{hol}(d)\big].
 \label{eq:inputs}
 \end{equation}
-Here $\mathbf x_{s,d}$ is a sequence of 24 steps, each with two values: the scaled energy, set to zero where missing, and the mask $m$, which is 1 for a valid hour and 0 for a missing one. The mask lets the model distinguish a real zero from a missing value. The calendar vector $\mathbf z_d$ encodes the hour, the day of the week and whether the day is a public holiday, so that the model can learn, for example, that weekends or holidays look different from working days. Holidays are taken from the public calendar of each city's country or region. Only one day of history is used as input, because a longer input window would leave no training example at all for a station with very few days of data.
+Here $\mathbf x_{s,d}$ is a sequence of 24 steps, each with two values: the scaled energy, set to zero where missing, and the mask $m$, which is 1 for a valid hour and 0 for a missing one. The mask lets the model distinguish a real zero from a missing value. The calendar vector $\mathbf q_d$ encodes the hour $h_0$ at which the forecast window starts, the day of the week and whether the day is a public holiday, so the model can learn that weekends or holidays differ from working days. When forecasting, the window always starts at midnight; during training, windows start at every hour. Holidays are taken from the public calendar of each city's country or region. Only one day of history is used as input, because a longer input window would leave no training example at all for a station with very few days of data.
 
 A second set of features is computed for the station-level analysis of RQ3. These four numbers describe a new station using only its first $k$ days, which is what an operator would know when deciding how to forecast:
 \begin{equation}
@@ -128,17 +128,17 @@ A second set of features is computed for the station-level analysis of RQ3. Thes
 z_s=\text{share of zero hours},\qquad \rho_s=\mathrm{corr}\big(\bar{\mathbf p}_s,\ \bar{\mathbf p}_{\mathrm{src}}\big).
 \label{eq:features}
 \end{equation}
-The mean $\mu_s$ measures how busy the station is. The coefficient of variation $\mathrm{CV}_s$, the standard deviation divided by the mean, measures how irregular its demand is. The zero share $z_s$ is the fraction of valid hours with no energy delivered, which is high for sparse stations. The profile similarity $\rho_s$ is the rank correlation between the station's average daily profile $\bar{\mathbf p}_s$ and the average profile of the source stations of the same city $\bar{\mathbf p}_{\mathrm{src}}$; a high value means the new station follows the typical daily rhythm of its city. These features are not given to the forecasting models; they are used only to analyse which stations gain from transfer.
+The mean $\mu_s$ measures how busy the station is. The coefficient of variation $\mathrm{CV}_s$, the standard deviation divided by the mean, measures how irregular its demand is. The zero share $z_s$ is the fraction of valid hours with no energy delivered, which is high for sparse stations. The profile similarity $\rho_s$ is the rank correlation between the station's average daily profile $\bar{\mathbf p}_s$ and the average profile of the source stations of the same city $\bar{\mathbf p}_{\mathrm{src}}$; a high value means the station follows the typical daily rhythm of its city. If the station's profile is flat, or it has too few valid hours, $\rho_s$ is undefined and the station is left out of that correlation. These features are not inputs to the forecasting models; they serve only to analyse which stations gain from transfer.
 
 \section{Station Split and Evaluation Protocol}
 \label{sec:data-split}
 
-\paragraph{Three groups of stations.} Every kept station is assigned to one of three groups. \emph{Source} stations are used to train the source model. \emph{Development} stations are used for every design decision, such as choosing the model type and the penalty strength $\lambda$. \emph{Test} stations are used only once, in the final evaluation, after all decisions have been fixed. Keeping development and test stations apart prevents the reported results from being tuned to the stations on which they are measured, which would make them look better than they are; Hewamalage et al.\ list this kind of information leakage among the common pitfalls of forecast evaluation~\cite{hewamalage2023}. The group of each station is decided by a hash of its identifier, a function that turns the identifier into a number that looks random but is always the same for the same station. A station goes to the source group if this number falls in the first 60\% of its range, to the development group if it falls in the next 20\%, and to the test group otherwise. The split therefore does not depend on the station's data and can be reproduced exactly. Stations that had been used as test stations in the earlier version of this project are forced into the source group, so that none of them is reused for testing. Table~\ref{tab:data-roles} gives the resulting counts.
+\paragraph{Three groups of stations.} Every kept station is assigned to one of three groups. \emph{Source} stations are used to train the source model. \emph{Development} stations are used for every design decision, such as choosing the model type and the penalty strength $\lambda$. \emph{Test} stations are used only once, in the final evaluation, after all decisions have been fixed. Keeping development and test stations apart prevents the reported results from being tuned to the stations on which they are measured, which would make them look better than they are; Hewamalage et al.\ list this kind of information leakage among the common pitfalls of forecast evaluation~\cite{hewamalage2023}. The group of each station is decided by a hash of its identifier, a function that turns the identifier into a number that looks random but is always the same for the same station. A station goes to the source group if this number falls in the first 60\% of its range, to the development group if it falls in the next 20\%, and to the test group otherwise. The split therefore does not depend on the station's data and can be reproduced exactly. Stations that had been test stations in the earlier version of this project were forced into the source group, so that none of them is tested again; this is why the source share in Table~\ref{tab:data-roles} is slightly above 60\%. Table~\ref{tab:data-roles} gives the resulting counts.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Kept stations per group, per dataset and city.}
+\caption[Stations per group, per dataset and city]{Kept stations per group, per dataset and city.}
 \label{tab:data-roles}
 \begin{tabular}{llccc}
 \toprule
@@ -157,7 +157,7 @@ CHARGED & all & 1399 & 426 & 435 \\
 \end{tabular}
 \end{table}
 
-\paragraph{Cut date and history length.} Each dataset is cut at the midpoint of its period, the date $T_0$ in Table~\ref{tab:data-stats}, which gives equal halves for training the source model and for evaluation. Source stations contribute only data before $T_0$. A development or test station plays the role of a new station: it is given only the $k$ days immediately before $T_0$, with
+\paragraph{Cut date and history length.} Each dataset is cut at the midpoint of its period, the date $T_0$ in Table~\ref{tab:data-stats}, which splits it into two nearly equal halves (91 and 90 days for UrbanEV, 91 and 92 for CHARGED). Source stations contribute only data before $T_0$. A development or test station plays the role of a new station: it is given only the last $k$ days before $T_0$, with
 \[
 k\in\{1,2,4,7,14,28,56\}.
 \]
@@ -207,11 +207,11 @@ training pairs at $T_0$. With only one day there is no pair at all, so a model t
   \node[align=center, anchor=north, font=\footnotesize] at ({(\T+\R)/2},-5.15)
     {each day: update on all data so far $\rightarrow$\\forecast the next day $\rightarrow$ score};
 \end{tikzpicture}
-\caption{How data are used. Source stations contribute only data before the cut date $T_0$. Development and test stations act as new stations: they start with only the last $k$ days before $T_0$ and are then replayed day by day over the evaluation period.}
+\caption[Use of stations and time periods in the experiment]{How data are used. Source stations contribute only data before the cut date $T_0$. Development and test stations act as new stations: they start with only the last $k$ days before $T_0$ and are then replayed day by day over the evaluation period.}
 \label{fig:data-timeline}
 \end{figure}
 
-\paragraph{Scored hours and fair comparison.} A forecast for a given hour is scored only if the actual value of that hour is valid and the value 24 hours earlier is also valid. The second condition ensures that the daily seasonal naive forecast, which is the reference for the error measure, exists for every scored hour. To make the comparison between methods fair, every method is scored on exactly the same station, day and hour combinations for each $k$. At $T_0$, every method sees only the station's $k$ days and the calendar, and afterwards every method sees the same accumulated values; the transferred methods additionally use the source stations from before $T_0$. Every trained method receives the same tuning budget on development stations only. Because the data are ordered in time and the stations are already split into fixed groups, $k$-fold cross-validation, which mixes data across folds, is not used.
+\paragraph{Scored hours and fair comparison.} A forecast for a given hour is scored only if the actual value of that hour is valid and the value 24 hours earlier is also valid. The second condition ensures that the daily seasonal naive forecast, which is the reference for the error measure, exists for every scored hour. To make the comparison between methods fair, every method is scored on exactly the same station, day and hour combinations for each $k$. At $T_0$, every method sees only the station's $k$ days and the calendar, and afterwards every method sees the same accumulated values; the transferred methods additionally use the source stations from before $T_0$. Every trained method receives the same tuning budget on development stations only. Because the data are ordered in time and the stations are already split into fixed groups, cross-validation over random folds, which would mix data from different times and groups, is not used.
 
 \section{Summary of Data Processing}
 \label{sec:data-summary}

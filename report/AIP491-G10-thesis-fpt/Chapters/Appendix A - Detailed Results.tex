@@ -10,7 +10,7 @@ Tables~\ref{tab:a-main-urbanev} and~\ref{tab:a-main-charged} extend Tables~\ref{
 \begin{table}[H]
 \centering
 \small
-\caption{Geometric-mean relative error of all methods on the UrbanEV test stations. At $k=56$ the results use four seeds.}
+\caption[Relative error of all methods, UrbanEV]{Geometric-mean relative error of all methods on the UrbanEV test stations. At $k=56$ the results use four seeds.}
 \label{tab:a-main-urbanev}
 \begin{tabular}{llrrrrrrr}
 \toprule
@@ -24,7 +24,7 @@ Unit & Method & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
 \begin{table}[H]
 \centering
 \small
-\caption{Geometric-mean relative error of all methods on the CHARGED test stations, for the five-city pool and CHARGED-SZH.}
+\caption[Relative error of all methods, CHARGED]{Geometric-mean relative error of all methods on the CHARGED test stations, for the five-city pool and CHARGED-SZH.}
 \label{tab:a-main-charged}
 \begin{tabular}{llrrrrrrr}
 \toprule
@@ -35,9 +35,10 @@ Unit & Method & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56 \\
 \end{tabular}
 \end{table}
 
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}lllrcrrr@{}}
-\caption{RQ1 paired comparisons on the UrbanEV test stations. The effect and its 95\% sign-test interval are percentage changes in median station MAE. MDE is the approximate minimum detectable effect. At $k=56$ the analysis uses four seeds because seed 3 is missing.}
+\caption[RQ1 paired comparisons, UrbanEV]{RQ1 paired comparisons on the UrbanEV test stations. The effect and its 95\% sign-test interval are percentage changes in median station MAE. MDE is the approximate minimum detectable effect. At $k=56$ the analysis uses four seeds because seed 3 is missing.}
 \label{tab:r-rq1}\\
 \toprule
 Dataset & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
@@ -53,9 +54,10 @@ Dataset & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
 \end{longtable}
 }
 
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}lllrcrrr@{}}
-\caption{RQ1 paired comparisons on the CHARGED test stations. The effect, the 95\% sign-test interval and the minimum detectable effect are expressed in percent.}
+\caption[RQ1 paired comparisons, CHARGED]{RQ1 paired comparisons on the CHARGED test stations. The effect, the 95\% sign-test interval and the minimum detectable effect are expressed in percent.}
 \label{tab:r-charged-final-rq1}\\
 \toprule
 Unit & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
@@ -71,9 +73,10 @@ Unit & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
 \end{longtable}
 }
 
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}lllrcrrr@{}}
-\caption{RQ2 paired comparisons on the UrbanEV test stations. Columns follow Table~\ref{tab:r-rq1}. The M8--M10 oracle-gap values form a separate descriptive family, and their adjusted $p$-values are omitted because the oracle is chosen on the test stations. At $k=56$ the analysis uses four seeds because seed 3 is missing.}
+\caption[RQ2 paired comparisons, UrbanEV]{RQ2 paired comparisons on the UrbanEV test stations. Columns follow Table~\ref{tab:r-rq1}. The M8--M10 oracle-gap values form a separate descriptive family, and their adjusted $p$-values are omitted because the oracle is chosen on the test stations. At $k=56$ the analysis uses four seeds because seed 3 is missing.}
 \label{tab:r-rq2}\\
 \toprule
 Dataset & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
@@ -89,9 +92,10 @@ Dataset & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
 \end{longtable}
 }
 
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}lllrcrrr@{}}
-\caption{RQ2 paired comparisons on the CHARGED test stations. Oracle-gap values are descriptive and are outside the RQ2 Holm family.}
+\caption[RQ2 paired comparisons, CHARGED]{RQ2 paired comparisons on the CHARGED test stations. Oracle-gap values are descriptive and are outside the RQ2 Holm family.}
 \label{tab:r-charged-final-rq2}\\
 \toprule
 Unit & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
@@ -107,9 +111,10 @@ Unit & $k$ & Comparison & Effect & 95\% CI & $p$ & $p_{\rm Holm}$ & MDE \\
 \end{longtable}
 }
 
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}llccccc@{}}
-\caption{Spearman correlations between prefix features and station log ratios on the UrbanEV test stations and the CHARGED five-city headline. The two datasets were analysed separately with the same procedure, and ``Same sign'' compares the two coefficients. UrbanEV at $k=56$ uses four seeds because seed 3 is missing.}
+\caption[RQ3 correlations between station features and gains]{Spearman correlations between prefix features and station log ratios on the UrbanEV test stations and the CHARGED five-city pool. The two datasets were analysed separately with the same procedure, and ``Same sign'' compares the two coefficients. UrbanEV at $k=56$ uses four seeds because seed 3 is missing.}
 \label{tab:r-rq3}\\
 \toprule
 Gain & Feature & $k$ & $r^{\mathrm S}$ UrbanEV & $r^{\mathrm S}$ CHARGED
@@ -128,9 +133,10 @@ Gain & Feature & $k$ & $r^{\mathrm S}$ UrbanEV & $r^{\mathrm S}$ CHARGED
 }
 
 \IfFileExists{Results/charged-final-rq3-replication.tex}{%
-{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}
+\clearpage
+{\footnotesize\renewcommand{\baselinestretch}{1}\selectfont\setlength{\tabcolsep}{4pt}\setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}llllrrrrl@{}}
-\caption{Cross-dataset sign check: associations that were significant on the UrbanEV development stations, and their sign on the CHARGED test stations.}
+\caption[RQ3 associations checked across datasets]{Cross-dataset sign check: associations that were significant on the UrbanEV development stations, and their sign on the CHARGED test stations.}
 \label{tab:r-charged-final-rq3-replication}\\
 \toprule
 Dev & Gain & Feature & $k$ & Dev $r^{\mathrm S}$ & Test & Test $r^{\mathrm S}$ & $p_{\rm Holm}$ & Same sign \\
