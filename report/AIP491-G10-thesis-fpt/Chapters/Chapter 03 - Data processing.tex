@@ -1,0 +1,127 @@
+\chapter{Data Processing}
+\label{chap:data_processing}
+
+This chapter presents how the dataset used in the project is collected, processed, and prepared for experimentation. The purpose is to describe the nature, structure, and characteristics of the data, as well as the techniques applied to ensure data quality and suitability for the methodology introduced in later chapters.
+
+\section*{Purpose of This Chapter}
+
+The \textbf{Data Processing} chapter serves the following purposes:
+\begin{itemize}
+    \item Explain the origin, format, and relevance of the dataset(s) used in the project.
+    \item Describe any preprocessing, cleaning, or transformation steps applied to the raw data.
+    \item Provide quantitative statistics (e.g., number of samples, data size, number of classes).
+    \item Justify why the chosen dataset(s) are appropriate for the research objectives.
+\end{itemize}
+
+This chapter should allow reader understand your data preparation pipeline with minimal ambiguity.
+
+Students are encouraged to organize this chapter into several clear sections as follows:
+
+\section{Dataset Description}
+
+Present a clear and concise description of the dataset(s) used in your work. Indicate whether
+they are \textbf{public}, \textbf{private}, or \textbf{self-collected}.  
+If there are multiple datasets, explain the reason for using each and how they differ.
+
+\subsection{General Information}
+
+\begin{itemize}
+    \item Dataset name(s) and source(s) (e.g., Kaggle, UCI, internal collection).
+    \item Type of data (image, text, tabular, audio, time series, etc.).
+    \item Total number of records or samples.
+    \item Number of classes (for classification tasks) or features (for regression tasks).
+    \item Any known data imbalance or noise characteristics.
+\end{itemize}
+
+\subsection{Statistical Overview}
+
+Provide descriptive statistics and tabular summaries of the dataset.
+For example, you can present a table like the one below:
+
+\begin{table}[h]
+\centering
+\caption{Statistics of Datasets Used in This Project}
+\label{tab:dataset_stats}
+\begin{tabular}{lcccc}
+\hline
+\textbf{Dataset} & \textbf{Resolution / Dim.} & \textbf{\#Classes} & \textbf{\#Training} & \textbf{\#Testing} \\
+\hline
+MNIST & $28 \times 28$ & 10 & 60,000 & 10,000 \\
+CIFAR-10 & $32 \times 32$ & 10 & 50,000 & 10,000 \\
+Custom Dataset & $128 \times 128$ & 5 & 2,400 & 600 \\
+\hline
+\end{tabular}
+\end{table}
+
+All tables should be referenced in the main text (e.g., “as shown in Table~\ref{tab:dataset_stats}”)
+and follow consistent formatting conventions.
+
+\subsection{Data Visualization}
+
+Visualize representative samples from your dataset to help readers understand its nature.
+For example, display a few image samples, waveform plots, or snippets of text.
+Each figure must include a caption and be numbered properly.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{Images/data example.png}
+\caption{Example samples from the dataset used in this project.}
+\label{fig:dataset_example}
+\end{figure}
+
+\section{Data Preprocessing and Cleaning}
+
+Describe how raw data were processed before model training. The following points should be addressed:
+\begin{itemize}
+    \item \textbf{Data cleaning:} Handling missing values, duplicates, or outliers.
+    \item \textbf{Normalization/Standardization:} Rescaling features or images to a consistent range.
+    \item \textbf{Encoding:} Converting categorical variables to numeric form (e.g., one-hot encoding).
+    \item \textbf{Augmentation:} Techniques to increase data diversity (e.g., rotation, flipping, noise).
+    \item \textbf{Splitting:} Ratio of training, validation, and test sets (e.g., 70–20–10).
+\end{itemize}
+
+When using standardized datasets (e.g., ImageNet, COCO), specify if any additional preprocessing
+was applied beyond the default procedures.
+
+\section{Feature Extraction (if applicable)}
+
+If your dataset involves derived features (e.g., extracted from images, signals, or text),
+describe how they are computed. Examples:
+\begin{itemize}
+    \item Extracting HOG, SIFT, or SURF features from images.
+    \item Generating Mel-frequency cepstral coefficients (MFCCs) from audio.
+    \item Creating TF-IDF or Word2Vec representations from text.
+\end{itemize}
+
+Provide references to algorithms or tools used to compute these features.
+
+\section{Data Validation and Splitting Strategy}
+
+Explain how the dataset was divided for model training and evaluation:
+\begin{itemize}
+    \item Training / Validation / Test splits and ratios.
+    \item Use of \textit{k}-fold cross-validation if applicable.
+    \item Randomization and reproducibility settings (e.g., random seed).
+\end{itemize}
+
+If there are multiple datasets, clarify how consistency across datasets was maintained.
+
+\section{Summary of Data Processing}
+
+Conclude the chapter by summarizing key steps:
+\begin{itemize}
+    \item What data sources were used.
+    \item What preprocessing techniques were applied.
+    \item How the final dataset is structured and ready for model training.
+\end{itemize}
+
+The summary should lead naturally to the next chapter on \textbf{Methodology}, where the processed data will be used as input to the proposed system or algorithm.
+
+\section*{Writing Tips}
+
+\begin{itemize}
+    \item Ensure all tables and figures are referenced in the text.
+    \item Provide citations for any external datasets or preprocessing methods.
+    \item Keep technical details concise and reproducible.
+    \item Use consistent notation and formatting throughout the chapter.
+\end{itemize}

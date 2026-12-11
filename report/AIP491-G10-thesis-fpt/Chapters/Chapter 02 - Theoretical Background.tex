@@ -1,0 +1,96 @@
+\chapter{Theoretical Background}
+\label{chap:theoretical_background}
+
+This chapter provides the theoretical foundations and key concepts that support the project. It helps the reader understand the scientific principles, models, and algorithms upon which the research methodology is built. A well-written Theoretical Background chapter bridges the gap between the general introduction (Chapter~\ref{chap:introduction}) and the proposed methodology (Chapter~\ref{chap:methodology}).
+
+\section*{Purpose of This Chapter}
+
+The goal of this chapter is to:
+\begin{itemize}
+    \item Summarize fundamental theories and mathematical concepts relevant to the project.
+    \item Explain why certain algorithms or models are appropriate for solving the problem.
+    \item Provide background knowledge for readers who may not be familiar with the topic.
+    \item Establish a logical foundation for the methods used in later chapters.
+\end{itemize}
+
+Students are encouraged to organize this chapter into several clear sections as follows:
+
+\section{Fundamental Concepts}
+
+This subsection introduces the main theoretical principles related to the project domain.
+For example:
+\begin{itemize}
+    \item In \textbf{machine learning}: supervised vs.\ unsupervised learning, training and testing phases.
+    \item In \textbf{computer vision}: convolutional neural networks (CNNs), pooling, activation functions.
+    \item In \textbf{natural language processing}: tokenization, embedding, attention mechanism.
+\end{itemize}
+
+Each concept should be briefly explained and referenced properly (e.g., using IEEE or APA
+style). Figures or diagrams can be used to illustrate architectures or workflows.
+Every figure must include a caption and be numbered as “Figure~2.1”, “Figure~2.2”, etc.
+
+\section{Mathematical or Theoretical Basis}
+
+Provide the mathematical background required to understand your methods. This includes
+core formulas, definitions, and equations. For example:
+\begin{equation}
+    y = f(Wx + b)
+\end{equation}
+where $x$ is the input vector, $W$ and $b$ are the learnable parameters, and $f(\cdot)$
+is a nonlinear activation function such as ReLU or Sigmoid.
+
+Each equation should be numbered consecutively and explained in the surrounding text.
+Use proper notation and define every variable clearly.
+
+\section{Existing Frameworks and Algorithms}
+\label{sec:exist_frameworks_algorithms}
+
+Discuss existing models, algorithms, or frameworks related to your project. Compare their
+strengths and weaknesses, and explain how they have inspired your chosen approach.
+Examples include:
+\begin{itemize}
+    \item Classical methods (e.g., Decision Trees, SVMs).
+    \item Deep learning architectures (e.g., CNN, RNN, Transformer).
+    \item Optimization algorithms (e.g., Gradient Descent, Adam, RMSProp).
+\end{itemize}
+
+A summary table (Table~\ref{tab:algorithms}) may be provided to compare existing techniques.
+\begin{table}[h]
+\centering
+\caption{Comparison of representative algorithms}
+\label{tab:algorithms}
+\begin{tabular}{lccc}
+\hline
+\textbf{Algorithm} & \textbf{Type} & \textbf{Advantages} & \textbf{Limitations} \\
+\hline
+CNN & Deep Learning & High accuracy in vision tasks & Requires large dataset \\
+RNN & Sequential Model & Good for time-series data & Vanishing gradient problem \\
+Transformer & Attention-based & Captures long dependencies & High computational cost \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Limitations and Research Motivation}
+
+Identify the research gap or the weaknesses of previous methods that motivate your work.
+For instance:
+\begin{itemize}
+    \item CNNs perform well on homogeneous data but struggle with domain generalization.
+    \item Existing reinforcement learning approaches may fail under heterogeneous conditions.
+    \item Previous studies rarely address scalability or cloud-native deployment.
+\end{itemize}
+
+This subsection connects theoretical analysis to your project’s unique contribution.
+
+
+The transition sentence at the end should naturally lead into Chapter~3 or Chapter~4, depending on your report structure.
+
+\section*{Writing Tips}
+
+\begin{itemize}
+    \item Use academic and formal tone; avoid personal pronouns (“I”, “we”).
+    \item Every figure, table, and equation must be referenced in the main text.
+    \item Cite all sources consistently using the same citation style.
+    \item Keep explanations concise but conceptually clear.
+    \item Always connect theory to practice — show how it supports your project.
+\end{itemize}

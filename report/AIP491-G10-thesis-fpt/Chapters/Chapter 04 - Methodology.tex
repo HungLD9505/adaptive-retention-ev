@@ -1,0 +1,141 @@
+\chapter{Methodology}
+\label{chap:methodology}
+
+This chapter describes the overall methodology and experimental design adopted in the project. It explains how the proposed system or model is developed, implemented, and evaluated. The goal is to provide a clear and reproducible description of the research workflow from raw input data to final results, so that other researchers can replicate or extend your work.
+
+\section*{Purpose of This Chapter}
+
+The \textbf{Methodology} chapter serves to:
+\begin{itemize}
+    \item Present the step-by-step process used to achieve the project objectives.
+    \item Explain the rationale behind each design choice.
+    \item Describe all algorithms, models, and tools employed.
+    \item Define the training, testing, and validation procedures.
+\end{itemize}
+
+Readers should understand \emph{how} and \emph{why} the proposed solution works after reading this chapter.
+
+Students are encouraged to organize this chapter into several clear sections as follows:
+\section{Overall Workflow}
+
+Begin by presenting the entire workflow of the system or study.
+A schematic diagram (flowchart or block diagram) is strongly recommended to show the
+major components from data input to output prediction.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{Images/example of system architecture.png}
+\caption{ Example overall workflow of the proposed methodology.}
+\label{fig:workflow}
+\end{figure}
+
+Briefly summarize the process shown in Figure~\ref{fig:workflow} and describe how
+each stage connects to the next (e.g., data preprocessing, model training,
+evaluation, deployment).
+
+\section{System Design or Architecture}
+
+Describe the architecture of the proposed system in detail.
+Depending on your domain, this may include:
+\begin{itemize}
+    \item Neural network architecture (e.g., CNN, RNN, Transformer, DQN, PPO).
+    \item Software system architecture (modules, APIs, cloud components, etc.).
+    \item Hardware or sensor configuration if applicable.
+\end{itemize}
+
+For deep-learning-based projects, include diagrams showing layers, parameters,
+and connections. For example:
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{Images/example of model architeture.png}
+\caption{Proposed model architecture.}
+\label{fig:model_architecture}
+\end{figure}
+
+Use mathematical notation where appropriate.  
+Example:
+
+\begin{equation}
+    y_t = f_\theta(x_t) = \sigma(Wx_t + b)
+\end{equation}
+
+where $x_t$ denotes the input vector, $W$ and $b$ are trainable parameters,
+and $\sigma(\cdot)$ is a nonlinear activation function.
+
+\section{Algorithm Description}
+
+Explain each algorithm used in your method.
+If you design or modify an algorithm, provide pseudocode
+and highlight the main computational steps.
+
+\begin{algorithm}[h]
+\caption{Training procedure of the proposed model}
+\label{alg:training}
+\begin{algorithmic}[1]
+\State Initialize network parameters $\theta$
+\For{each epoch $e = 1$ to $E$}
+    \For{each batch $(x_i, y_i)$ in training set}
+        \State Compute prediction $\hat{y}_i = f_\theta(x_i)$
+        \State Calculate loss $L = \mathcal{L}(y_i, \hat{y}_i)$
+        \State Update parameters $\theta \leftarrow \theta - \eta \nabla_\theta L$
+    \EndFor
+\EndFor
+\State \textbf{return} optimized parameters $\theta^*$
+\end{algorithmic}
+\end{algorithm}
+
+Make sure each algorithm is referenced and explained in the main text
+(e.g., “as shown in Algorithm~\ref{alg:training}”).
+
+\section{Hyperparameter and Training Setup}
+
+List the key parameters used for training and evaluation:
+\begin{itemize}
+    \item Learning rate, batch size, number of epochs.
+    \item Optimizer (e.g., Adam, SGD, RMSProp).
+    \item Regularization techniques (dropout, weight decay, early stopping).
+\end{itemize}
+
+You may summarize them in a table for clarity:
+
+\begin{table}[h]
+\centering
+\caption{Training parameters used in the experiments}
+\label{tab:hyperparams}
+\begin{tabular}{lc}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline
+Learning rate & 0.0003 \\
+Batch size & 64 \\
+Optimizer & Adam \\
+Number of epochs & 100 \\
+Dropout rate & 0.3 \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Implementation Details}
+
+Briefly describe the tools, frameworks, and programming languages used.
+Examples:
+\begin{itemize}
+    \item \textbf{Frameworks:} PyTorch, TensorFlow, Keras, Scikit-Learn.
+    \item \textbf{Languages:} Python, MATLAB, C++, or others.
+    \item \textbf{Libraries:} NumPy, Pandas, OpenCV, Matplotlib, etc.
+\end{itemize}
+
+Provide the version numbers or dependencies if reproducibility is important.
+
+
+\section*{Writing Tips}
+
+\begin{itemize}
+    \item Be explicit—others should be able to reproduce your results.
+    \item Use consistent variable notation and clear figure captions.
+    \item Reference all equations, figures, and algorithms in the text.
+    \item Use present or past tense consistently when describing processes.
+    \item Avoid unnecessary implementation details such as code listings;
+          keep focus on methodology logic.
+\end{itemize}
