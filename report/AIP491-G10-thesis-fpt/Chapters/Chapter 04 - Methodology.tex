@@ -1,27 +1,218 @@
 \chapter{Methodology}
 \label{chap:methodology}
 
+This chapter describes how the forecasting methods are built, trained and compared. It begins with the overall framework and the role of each compared method, then explains the source model, how it is adapted to a new station, and how the strength of the L2-SP penalty is chosen. The baselines and reference methods follow, and the chapter ends with the training settings and implementation. For each design choice, the chapter states the reason for it, because the conclusions of Chapter~\ref{chap:results} are only as reliable as the choices made here.
+
 \section{Overall Framework}
 \label{sec:m-framework}
-\todo{to be written}
+
+Figure~\ref{fig:m-overview} shows the framework. For each city, a source model is first trained on the source stations, using only their data before the cut date $T_0$. This model is the knowledge that a new station can borrow. The development stations are then used to make every remaining design decision, in particular the type of network and the penalty strength $\lambda$ for each history length $k$. Only after these decisions are fixed is the framework applied to the test stations. Each test station receives a copy of its city's source model and only its own $k$ days of data, and it is then replayed day by day: the model is updated on all data available so far, it forecasts the next 24 hours, and the actual values of that day are revealed and used to score the forecast before the next day begins.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\input{Figures/fig-overview}}
+\caption{Overall framework. A source model is trained once per city on the source stations. Development stations are used to choose the backbone, the training settings and the penalty strength $\lambda^*(k)$. Each new (test) station has only $k$ days of its own data; the transferred methods start from a copy of the source model, every method is replayed day by day, and all methods are scored on the same stations and hours.}
+\label{fig:m-overview}
+\end{figure}
+
+The thesis does not evaluate a single method but a set of methods, chosen so that each research question can be answered by comparing two of them. Table~\ref{tab:m-methods} lists them. The codes M1 to M11 are kept from the project's original plan and are used only in tables; numbers M4 and M6 belong to methods that were dropped before the experiments.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Compared methods. ``Source'' means that the model starts from the source model of the station's city.}
+\label{tab:m-methods}
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}p{0.27\linewidth} >{\raggedright\arraybackslash}X c}
+\toprule
+Code & Method & How it starts and is updated & RQ \\
+\midrule
+M1 & Daily seasonal naive & Repeats yesterday's values; no training & 1 \\
+M2 & Weekly seasonal naive & Repeats the same day last week; no training & 1 \\
+M3 & Target-only model & Random start; trained daily on the new station only; not possible at $k=1$ & 1, 3 \\
+M5 & Frozen transfer & Source; never updated & 1, 2 \\
+M7 & Fine-tuning & Source; updated daily with $\lambda=0$ & 1, 2, 3 \\
+M8 & L2-SP fine-tuning & Source; updated daily with $\lambda^*(k)$ chosen on development stations & 2, 3 \\
+M8$'$ & Cross-dataset L2-SP & As M8, but with $\lambda^*(k)$ taken from the other dataset & 2 \\
+M9 & Adaptive L2-SP & Source; $\lambda$ changes with the number of days accumulated & 2 \\
+M10 & Oracle $\lambda$ (reference only) & As M8, but with the $\lambda$ that is best on the test stations & 2 \\
+M11 & Chronos-2 zero-shot & Pretrained foundation model; never trained on EV data & 1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table is organised around three comparisons. RQ1 asks whether transfer is worth using, so it compares fine-tuning (M7) with the options that do not use the source stations in the same way: the two seasonal rules, the target-only model and Chronos-2. RQ2 asks how strongly the model should stay near its source, so it compares methods that differ only in $\lambda$: the frozen model ($\lambda$ infinitely large), plain fine-tuning ($\lambda=0$), L2-SP with a chosen $\lambda$, and the adaptive schedule. The cross-dataset variant and the oracle are not candidate methods in their own right; they measure, respectively, whether a choice of $\lambda$ carries over to another dataset and how much is lost by choosing $\lambda$ on development rather than test stations. RQ3 looks inside the comparison between fine-tuning and the target-only model, station by station.
+
+Two words in the title need a precise meaning here. What is \emph{transferred} is the full set of trained weights of the source model: a new station does not start from random weights but from the weights learned on the other stations of its city, and all of these weights are then trained further on the new station's data. No part of the network is frozen in the transferred methods, except in the frozen model M5, which is included only as the extreme case. What is \emph{adaptive} is the strength of the penalty $\lambda$: in the adaptive method (M9) it changes from day to day according to how many days of data the station has accumulated, whereas in L2-SP fine-tuning (M8) it stays fixed. The network itself is the same in all trained methods.
 
 \section{Source Model Pretraining}
 \label{sec:m-pretrain}
-\todo{to be written}
+
+\paragraph{Network structure.} Every trained method uses the same network structure, shown in Figure~\ref{fig:m-architecture}, so that differences between methods come from how the network is trained and not from what it can represent. The input is the previous day's 24 scaled values with their missing-value mask (Section~\ref{sec:data-features}). A \emph{backbone}, either a GRU or a DLinear model (Section~\ref{sec:bg-models}), turns this input into a vector of features. A small head then combines these features with the calendar of the day to be forecast and outputs all 24 hourly values at once:
+\begin{equation}
+\hat{\tilde{\mathbf y}}_{s,d}=W_2\,\mathrm{ReLU}\big(W_1[\mathbf h;\mathbf z_d]+\mathbf b_1\big)+\mathbf b_2\in\mathbb R^{24},
+\qquad \hat y_{s,d,h}=\max\big(0,\ c_s\,\hat{\tilde y}_{s,d,h}\big),
+\label{eq:head}
+\end{equation}
+where $\mathbf h$ is the backbone's feature vector, $\mathbf z_d$ the calendar vector, and $W_1$, $\mathbf b_1$, $W_2$, $\mathbf b_2$ the weights and biases of the head. Predicting the 24 hours together, rather than one hour at a time, means that an error in an early hour is not fed back as input for later hours~\cite{bentaieb2012}. The output is multiplied back by the station's scale $c_s$ and clipped at zero, because delivered energy cannot be negative. All weights of the backbone and the head together are denoted $\theta$.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{\input{Figures/fig-architecture}}
+\caption{Network structure shared by all trained methods. The backbone and the head form the trainable weights $\theta$. During L2-SP fine-tuning, a penalty acts like a spring that pulls $\theta$ towards the fixed source weights $\theta_{\mathrm{src}}$.}
+\label{fig:m-architecture}
+\end{figure}
+
+\paragraph{Choice of backbone.} Section~\ref{sec:bg-models} explained that no earlier study shows which backbone transfers best between charging stations, so the backbone is chosen on development stations rather than fixed in advance. Three candidates were tuned with the same budget: a GRU, an LSTM and DLinear. For each dataset, the candidate whose fine-tuning reached the lowest tuning error was kept and then used by every trained method. This selected DLinear for UrbanEV and the GRU for CHARGED. The differences were small on UrbanEV, where the three tuning errors were $-0.3892$ (DLinear), $-0.3813$ (LSTM) and $-0.3801$ (GRU), and larger on CHARGED, with $-0.2998$ (GRU), $-0.2783$ (DLinear) and $-0.2672$ (LSTM); these values are the mean logarithm of the relative error defined in Chapter~\ref{chap:results}, so lower is better.
+
+\paragraph{Training the source model.} A separate source model is trained for each city on that city's source stations, using only data before $T_0$. Figure~\ref{fig:data-profile} showed that the daily profile differs between cities, so a model trained on stations of the new station's own city is the closest available starting point. The model is trained with the Adam optimiser~\cite{kingma2015} at a fixed learning rate to minimise the mean absolute error of the scaled forecasts over valid hours. The absolute error is used because it is also the error measure on which all methods are evaluated. No penalty is applied at this stage. The amount of pretraining, two passes over the source data for UrbanEV and eight for CHARGED, was itself chosen in the tuning run on development stations. The resulting weights are the source weights $\theta_{\mathrm{src}}$.
 
 \section{Adapting to a New Station: Fine-Tuning and L2-SP}
 \label{sec:m-adapt}
-\todo{to be written}
 
-\section{Choosing the Retention Strength $\lambda$}
+A transferred model starts at $\theta_{\mathrm{src}}$ and is trained on the new station's data by minimising
+\begin{equation}
+\mathcal L(\theta)=\frac{1}{|C|}\sum_{(i,h)\in C}\big|\hat{\tilde y}_{i,h}(\theta)-\tilde y_{i,h}\big|
++\lambda\,\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2 ,
+\label{eq:l2sp}
+\end{equation}
+where $C$ is the set of valid hours $h$ of the training pairs $i$ in the current batch. The first term is the forecasting error on the new station. The second term is the L2-SP penalty of Section~\ref{sec:bg-l2sp}: it grows with the squared distance between the current weights and the source weights, and $\lambda\ge 0$ sets how strongly the model is held back. The error term is an average rather than a sum, so the balance between the two terms does not change with the number of training pairs in a batch; only $\lambda$ decides it.
+
+The same equation covers three of the compared methods. With $\lambda=0$ there is no penalty, and the method is plain fine-tuning (M7). With the value $\lambda^*(k)$ chosen on development stations, it is L2-SP fine-tuning (M8). In the limit of a very large $\lambda$, the weights cannot move, which is the frozen model (M5); this case is implemented directly by not updating the model at all. Because the three methods share the network, the data and the training schedule, any difference in their accuracy can be attributed to $\lambda$ alone.
+
+\paragraph{Why hold the model near the source at all?} Stations differ in their surroundings and their users, so it is fair to ask why a new station's model should be penalised for moving away from the source model. The penalty does not require the two models to be equal. It only makes each move away from the source cost something, so the model still moves wherever the station's own data give enough reason to. The reason for adding this cost is the amount of data. With one or two days of history, the station's own data contain 24 or 48 hourly values, too few to tell a real pattern from chance, and a model trained freely on them can lose what it learned from the other stations~\cite{kumar2022lpft}. The penalty expresses the prior assumption that, before enough evidence has arrived, a new station probably behaves somewhat like the other stations of its city (Section~\ref{sec:bg-l2sp}). This assumption is not imposed on the results. The value $\lambda=0$, which removes the penalty, is one of the compared methods, $\lambda$ is chosen from data rather than fixed by hand, and the adaptive method lets the penalty weaken as evidence accumulates. Whether the penalty helps is therefore an empirical question, and it is exactly what RQ2 tests. The penalty itself is not new; it is the L2-SP regulariser of Li et al.~\cite{li2018}.
+
+\paragraph{Can the absolute error be differentiated?} Training requires the gradient of Eq.~\eqref{eq:l2sp}. The absolute value $|x|$ has derivative $+1$ for $x>0$ and $-1$ for $x<0$, and no derivative at $x=0$. The gradient of the loss is therefore
+\begin{equation}
+\frac{\partial\mathcal L}{\partial\theta}=\frac{1}{|C|}\sum_{(i,h)\in C}
+\operatorname{sign}\big(\hat{\tilde y}_{i,h}-\tilde y_{i,h}\big)\,\frac{\partial\hat{\tilde y}_{i,h}}{\partial\theta}
++2\lambda\,(\theta-\theta_{\mathrm{src}}),
+\label{eq:grad}
+\end{equation}
+where at the single point $x=0$ a subgradient is used, and PyTorch takes the value 0 there. Because the forecasts are continuous numbers, a forecast that is exactly equal to the actual value practically never occurs, so this point does not affect training. The second term shows how the penalty works: it pulls every weight back towards its source value, in proportion to how far the weight has moved.
+
+The model is updated in the daily replay of Section~\ref{sec:data-split}. On the first day that has at least one training pair, it takes a larger initial block of optimisation steps, and on every later day it takes a smaller block of daily steps on all pairs available that day. Each step draws a fixed number of training windows from the station with replacement. The numbers of steps and the learning rate are not set by hand but tuned on development stations (Section~\ref{sec:m-setup}). The optimiser's internal state is carried over from one day to the next, so each day continues the training of the previous day rather than restarting it.
+
+\section{Choosing the Retention Strength \texorpdfstring{$\lambda$}{lambda}}
 \label{sec:m-lambda}
-\todo{to be written}
+
+The value of $\lambda$ decides how much the model trusts the source, so it must be chosen carefully and without looking at the test stations. A simple approach would try many values on the development stations and keep the one with the lowest error. With a few hundred development stations, however, several values often give almost the same error, and the one that happens to be lowest may owe its position to noise. The procedure below therefore first finds the range in which $\lambda$ matters, then searches within it, and finally prefers the most conservative value that is not clearly worse than the best. It is run separately for each dataset, development seed and history length $k$. For CHARGED, $\lambda$ is chosen on the development stations of the five cities other than Shenzhen. CHARGED-SZH covers the same city as UrbanEV, so it is kept out of this choice and reported separately, although its stations are forecast with the same $\lambda^*(k)$.
+
+\paragraph{Step 1: finding the useful range.} At very small $\lambda$, L2-SP behaves like plain fine-tuning, and at very large $\lambda$ it behaves like the frozen model; only the values in between are worth searching. Powers of ten $10^j$ are therefore tried, widening the range one power at a time as in the classic bracketing of a minimum~\cite{press2007}, until both ends are found:
+\begin{equation}
+j_{\mathrm{lo}}=\max\{j:\ \mathrm{CI}_{95}(\Delta_{10^j,\mathrm{M7}})\ni 0\},\qquad
+j_{\mathrm{hi}}=\min\{j:\ \mathrm{CI}_{95}(\Delta_{10^j,\mathrm{M5}})\ni 0\}.
+\label{eq:bracket}
+\end{equation}
+Here $\Delta_{A,B}$ is the median difference in error between methods $A$ and $B$ across development stations and $\mathrm{CI}_{95}$ its 95\% confidence interval (both defined in Chapter~\ref{chap:results}). In words, $10^{j_{\mathrm{lo}}}$ is the largest value that cannot yet be distinguished from plain fine-tuning, and $10^{j_{\mathrm{hi}}}$ the smallest value that can no longer be distinguished from the frozen model. If an end is not found within a fixed number of extensions, the outermost value tried is used and this is reported as a failed check in Chapter~\ref{chap:results}.
+
+\paragraph{Step 2: searching within the range.} Between the two ends, $\lambda$ is searched on a logarithmic grid with four values per power of ten:
+\begin{equation}
+\Lambda=\big\{10^{\,j_{\mathrm{lo}}+i/4}\ :\ i=0,1,\dots,4(j_{\mathrm{hi}}-j_{\mathrm{lo}})\big\}.
+\label{eq:grid}
+\end{equation}
+A logarithmic grid is used because the effect of $\lambda$ depends on its order of magnitude: going from 0.01 to 0.1 can matter as much as going from 10 to 100.
+
+\paragraph{Step 3: preferring the conservative choice.} For each $\lambda$ in the grid, let $\bar E(\lambda)$ be its mean log relative error over the development stations and $\mathrm{SE}(\lambda)$ the standard error of that mean. The chosen value is
+\begin{equation}
+\lambda^*=\max\big\{\lambda\in\Lambda:\ \bar E(\lambda)\le \bar E(\lambda_{\mathrm{best}})+\mathrm{SE}(\lambda_{\mathrm{best}})\big\},
+\qquad \lambda_{\mathrm{best}}=\arg\min_{\lambda\in\Lambda}\bar E(\lambda).
+\label{eq:onese}
+\end{equation}
+This is the one-standard-error rule~\cite{hastie2009}. All values whose error is within one standard error of the best are treated as equally good, because the data cannot tell them apart, and among them the largest $\lambda$ is chosen, which keeps the model closest to the source. This reduces the chance that $\lambda^*$ is chosen by noise, at the cost of sometimes choosing a slightly stronger penalty than the best one. The procedure is repeated for three development seeds, and the value used in the final evaluation is the geometric median of the three. Algorithm~\ref{alg:m-lambda} summarises the procedure.
+
+\begin{algorithm}[H]
+\caption{Choosing $\lambda^*(k)$ on development stations for one dataset}
+\label{alg:m-lambda}
+\begin{algorithmic}[1]
+\For{each history length $k$ and each development seed}
+  \State Run L2-SP with $\lambda=10^j$ for a starting range of $j$; widen the range until $j_{\mathrm{lo}}$ and $j_{\mathrm{hi}}$ of Eq.~\eqref{eq:bracket} are found or the extension limit is reached
+  \State Build the grid $\Lambda$ of Eq.~\eqref{eq:grid} between $10^{j_{\mathrm{lo}}}$ and $10^{j_{\mathrm{hi}}}$
+  \State Run L2-SP for every $\lambda\in\Lambda$ and compute $\bar E(\lambda)$ and $\mathrm{SE}(\lambda)$
+  \State Select $\lambda^*$ with the one-standard-error rule, Eq.~\eqref{eq:onese}
+\EndFor
+\State For each $k$, fix $\lambda^*(k)$ as the geometric median over the development seeds
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{The adaptive schedule.} L2-SP fine-tuning (M8) uses $\lambda^*(k)$ for the whole replay, even though the station keeps collecting data: a station that starts with $k=7$ days has 37 days after one month. Section~\ref{sec:bg-l2sp} explained why the best penalty may become smaller as data accumulate. The adaptive method (M9) follows this idea without adding any new constant. After $\tau$ evaluation days, a station that started with $k$ days has $n=k+\tau$ days, and the penalty strength is read off the curve of development values at $n$:
+\begin{equation}
+\log\lambda(n)=\mathrm{interp}\big(\log n;\ \{(\log k_i,\ \log\lambda^*(k_i))\}\big),\qquad
+\lambda(n)=\lambda^*(56)\ \text{for } n>56,
+\label{eq:m9}
+\end{equation}
+where $\mathrm{interp}$ is straight-line interpolation between the seven points $(k_i,\lambda^*(k_i))$ on logarithmic axes. The schedule does not assume that $\lambda^*$ falls with $k$: if the development curve is flat, the adaptive method behaves exactly like M8. Whether it improves on M8 is tested in RQ2. Algorithm~\ref{alg:m-replay} shows how the schedule enters the daily replay.
+
+\begin{algorithm}[H]
+\caption{Daily replay of a transferred model at one new station}
+\label{alg:m-replay}
+\begin{algorithmic}[1]
+\State Copy the source model: $\theta\gets\theta_{\mathrm{src}}$; compute the scale $c_s$ from the $k$ initial days
+\For{each evaluation day $\tau=0,1,\dots,E-1$}
+  \State $n\gets k+\tau$ \Comment{days of data available}
+  \State Set $\lambda$: $0$ for fine-tuning, $\lambda^*(k)$ for L2-SP, $\lambda(n)$ of Eq.~\eqref{eq:m9} for the adaptive method
+  \If{training pairs exist}
+    \State Take the initial block of steps on the first such day, otherwise the daily block, minimising Eq.~\eqref{eq:l2sp}
+  \EndIf
+  \State Forecast the 24 hours of day $T_0+\tau$ with Eq.~\eqref{eq:head}
+  \State Reveal the actual values of day $T_0+\tau$, score the forecast, and add the day to the training data
+\EndFor
+\end{algorithmic}
+\end{algorithm}
 
 \section{Baselines and Reference Methods}
 \label{sec:m-baselines}
-\todo{to be written}
+
+The transferred methods are only useful if they beat what an operator could do without them, so four baselines are included. Each represents a different way of forecasting a new station without the fine-tuning studied above.
+
+The simplest baselines are the two seasonal naive rules, which repeat earlier values~\cite{hyndman2006}:
+\begin{equation}
+\hat y^{\mathrm{M1}}_{s,d,h}=y_{s,d-1,h},\qquad
+\hat y^{\mathrm{M2}}_{s,d,h}=
+\begin{cases}
+y_{s,d-7,h}, & \text{if day } d-7 \text{ is available and } y_{s,d-7,h} \text{ is valid},\\
+y_{s,d-1,h}, & \text{otherwise}.
+\end{cases}
+\label{eq:naive}
+\end{equation}
+The daily rule (M1) carries over the daily rhythm of the station, and the weekly rule (M2) also carries over the difference between weekdays and weekends. The weekly rule falls back to the daily rule while the station has less than a week of history, so that it can forecast from the first day. Because these rules involve no training at all, any trained method that does not beat them adds nothing for the operator.
+
+The target-only model (M3) is the baseline that isolates the value of the source stations. It has the same network and training schedule as fine-tuning, with its own tuned settings, but it starts from random weights and never sees the source stations. If fine-tuning does not beat it, the knowledge borrowed from the other stations has not helped, which is the negative transfer discussed in Section~\ref{sec:bg-transfer}. As explained in Section~\ref{sec:data-split}, it cannot be trained with one day of history, so it is evaluated from $k=2$. The frozen source model (M5) is its opposite: it uses the source model unchanged and ignores the new station's data except as input for forecasting. Between these two extremes, one using only the target and the other only the source, lie the fine-tuning methods.
+
+The last baseline is the foundation model Chronos-2 (M11), used without any change to its weights~\cite{ansari2025chronos2}. On each evaluation day, it receives the station's raw hourly values from the start of its $k$-day history up to the end of the previous day, as far as the model's maximum context length allows, with missing hours marked as missing. It returns the median of its forecast distribution, because the median is the forecast that minimises the expected absolute error, which is the error measured in this thesis. No calendar information is given to it, and negative values are clipped at zero. Since it is never trained, its forecast for a station and history length does not depend on the training seed. Chronos-2 represents a different answer to the cold-start problem: instead of borrowing from stations in the same city, it relies on patterns learned from a very large collection of other time series.
+
+Two further methods are not candidates for deployment but references that help interpret RQ2. The cross-dataset method (M8$'$) is identical to L2-SP fine-tuning, except that its values $\lambda^*(k)$ are those chosen on the development stations of the other dataset, without re-tuning. If the best penalty depended only on how many days of data a station has, this method would do as well as M8; if it also depends on the data themselves, it will do worse. The oracle (M10) picks, for each seed and history length, the value of $\lambda$ that gives the lowest error on the test stations themselves. It cannot be used in practice because it looks at the test data, but the gap between it and M8 shows how much accuracy is lost by having to choose $\lambda$ on development stations. Its candidates are one value per power of ten, covering the ranges found on the development stations, which gives nine values from $10^{-2}$ to $10^{6}$ for UrbanEV and twelve values from $10^{-5}$ to $10^{6}$ for CHARGED, together with M8 itself.
 
 \section{Training Setup and Implementation}
 \label{sec:m-setup}
-\todo{to be written}
 
+Table~\ref{tab:m-train} collects the training settings. The settings that most affect adaptation to a new station, namely the learning rate, the network size and the numbers of initial and daily steps, were not chosen by hand. They were tuned with the Tree-structured Parzen Estimator~\cite{bergstra2011} in the Optuna library~\cite{akiba2019}, which tries settings one after another and concentrates new trials where earlier ones went well. Tuning was done separately for each dataset on 50 development stations, with 15 trials per study. Fine-tuning was tuned for each of the three backbones, and the chosen settings were then shared by all methods that start from the source model. The target-only model was tuned separately with the same number of trials, so that it is not disadvantaged by settings chosen for another method. In this way, the settings that affect the results are chosen by a search on development data, either by tuning or by the grid search for $\lambda$ of Section~\ref{sec:m-lambda}, rather than set by hand. The few numbers that remain fixed, such as the 24-hour input window or the four grid values per power of ten, are budgets or units of time, and each is listed with its reason in the appendix.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Training, tuning and $\lambda$-selection settings. Ranges are the search spaces used in tuning.}
+\label{tab:m-train}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.36\linewidth} >{\raggedright\arraybackslash}X@{}}
+\toprule
+Setting & Value \\
+\midrule
+Input and output & 24\,h input, 24\,h output, step 1\,h \\
+History lengths $k$ & 1, 2, 4, 7, 14, 28, 56 days \\
+Source pretraining & Mean absolute error, Adam with a fixed learning rate, batch of 2048 windows; two passes (UrbanEV), eight passes (CHARGED) \\
+Adaptation loss & Eq.~\eqref{eq:l2sp}, Adam, optimiser state kept across days \\
+Adaptation learning rate & Tuned, log-uniform in $[10^{-4},10^{-2}]$ \\
+Hidden size & Tuned, $\{32,64,128\}$ \\
+Initial and daily steps & Tuned, $\{50,100,200\}$ and $\{5,10,20\}$ \\
+Tuning & 15 trials per study, 50 development stations, objective over $k\in\{2,7,28\}$ \\
+Choice of $\lambda$ & Start range $10^{-4}$ to $10^{3}$, up to 3 extensions, 4 values per power of ten, one-standard-error rule \\
+Seeds & 3 development seeds, 5 seeds in the final evaluation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The methods are implemented in Python with PyTorch. Because thousands of station replays are needed, the models of many stations are trained together in one pass, with every weight tensor carrying an extra dimension for the station. Since each station's loss and optimiser update involve only its own weights, this gives the same result as training each station separately and only shares the computation. On GPUs, the forward pass runs in 16-bit floating point while the loss and the optimiser use 32-bit. The only interaction between stations comes from this mixed precision: if a step overflows numerically, it is skipped for all stations of the same batch; the hardware used for the experiments is reported in Chapter~\ref{chap:results}.
+
+\section{Summary}
+\label{sec:m-summary}
+
+This chapter has described a framework in which a source model trained on the stations of a city is copied to a new station and adapted day by day. All trained methods share one network, consisting of a GRU or DLinear backbone chosen per dataset and a head that forecasts the 24 hours at once, and they differ only in how strongly the L2-SP penalty holds the model near its source. The penalty strength is chosen on development stations with a procedure that guards against noise, and an adaptive schedule lets it follow the amount of data. Seasonal naive forecasts, a target-only model, the frozen source model and zero-shot Chronos-2 complete the comparison. Chapter~\ref{chap:results} now reports how these methods performed.

@@ -1,0 +1,21 @@
+\begin{tikzpicture}[
+  font=\small, >={Stealth[length=2.2mm]}, every node/.append style={execute at begin node=\setstretch{1.0}},
+  blk/.style={draw=#1!70!black, fill=#1!10, rounded corners=3pt, align=center, minimum height=1.5cm, inner sep=4pt, line width=0.7pt},
+  lbl/.style={font=\footnotesize, align=center, text=black!80},
+  arr/.style={->, line width=0.9pt, draw=black!70}]
+\node[blk=orange, text width=2.6cm] (in) at (-0.4,0) {\textbf{Previous day}\\[2pt]\footnotesize 24 scaled values\\+ missing mask};
+\node[blk=blue, text width=2.6cm] (bb) at (3.4,0) {\textbf{Backbone}\\[2pt]\footnotesize GRU or DLinear};
+\node[blk=gray, text width=3.6cm] (cal) at (7.0,-2.9) {\textbf{Calendar of the day}\\[2pt]\footnotesize hour, weekday, holiday};
+\node[blk=blue, text width=2.6cm] (head) at (7.0,0) {\textbf{Head}\\[2pt]\footnotesize two-layer network, 24 outputs};
+\node[blk=green, text width=2.6cm] (out) at (10.6,0) {\textbf{Forecast}\\[2pt]\footnotesize $\times c_s$, clip at 0\\24 hourly kWh};
+\draw[arr] (in) -- (bb);
+\draw[arr] (bb) -- (head);
+\draw[arr] (cal) -- (head);
+\draw[arr] (head) -- (out);
+% trainable weights and L2-SP spring
+\node[draw=red!60!black, dashed, rounded corners=5pt, fit=(bb)(head), inner sep=7pt, label={[lbl, text=red!60!black, anchor=north west]south west:trainable weights $\theta$}] (theta) {};
+\node[blk=red, text width=2.6cm, minimum height=1.0cm] (src) at (7.0,2.9) {\footnotesize source weights $\theta_{\mathrm{src}}$ (fixed)};
+\draw[decorate, decoration={coil, aspect=0.6, segment length=4pt, amplitude=4pt}, draw=red!60!black, line width=0.8pt]
+  (theta.north -| src.south) -- (src.south);
+\node[lbl, text=red!60!black, anchor=west] at ($(src.south)!0.5!(theta.north -| src.south)+(0.25,0)$) {L2-SP: penalty $\lambda\lVert\theta-\theta_{\mathrm{src}}\rVert^2$};
+\end{tikzpicture}
