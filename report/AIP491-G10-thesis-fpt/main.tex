@@ -51,6 +51,11 @@
 
 % ---------- Custom Commands ----------
 \newcommand{\todo}[1]{\textbf{\color{red}[TODO: #1]}}
+\newcommand{\Mp}{M8\ensuremath{'}}
+% Expand generated table rows inside tabular and longtable alignments.
+\makeatletter
+\newcommand{\resultrows}[1]{\@@input #1.tex }
+\makeatother
 
 % ---------- frame of title page ----------
 \usepackage{tikz}
@@ -88,6 +93,8 @@
 \input{Chapters/Chapter 04 - Methodology}
 \input{Chapters/Chapter 05 - Result analysis}
 \input{Chapters/Chapter 06 - Conclusion}
+\appendix
+\input{Chapters/Appendix A - Detailed Results}
 % ---------- References ----------
 \bibliographystyle{IEEEtran}
 \renewcommand{\bibname}{References}
