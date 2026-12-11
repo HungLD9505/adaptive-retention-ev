@@ -1,182 +1,47 @@
 \chapter{Results Analysis}
 \label{chap:results}
 
-This chapter presents and analyzes the experimental results obtained from the proposed methodology. The goal is to evaluate how well the system or model performs, interpret the results, and compare them with existing approaches if applicable. Both quantitative and qualitative analyses should be provided to ensure a complete assessment.
-
-\section*{Purpose of This Chapter}
-
-The main objectives of this chapter are to:
-\begin{itemize}
-    \item Demonstrate the effectiveness of the proposed approach using appropriate metrics.
-    \item Compare the obtained results with baselines or previous works.
-    \item Visualize and interpret the results for deeper understanding.
-    \item Discuss success cases, limitations, and possible reasons for errors.
-\end{itemize}
-
-Students are encouraged to organize this chapter into several clear sections as follows:
-
 \section{Experimental Setup}
+\label{sec:r-setup}
+\todo{to be written}
 
-Before presenting results, briefly summarize the experimental conditions:
-\begin{itemize}
-    \item The datasets used (refer to Chapter~\ref{chap:data_processing}).
-    \item The model version and configuration (from Chapter~\ref{chap:methodology}).
-    \item Hardware specifications (GPU, CPU, RAM, operating system).
-    \item Number of runs or trials conducted for statistical reliability.
-\end{itemize}
-
-Provide a short paragraph describing how experiments were conducted.  
-Example:
-\begin{quote}
-All experiments were conducted using the PyTorch framework on an NVIDIA RTX~4070 GPU
-with 32\,GB RAM. Each experiment was repeated five times with different random seeds,
-and the average performance was reported.
-\end{quote}
-
-\section{Evaluation Strategy}
-
-Explain how the model’s performance is measured. You should present what parameters and value used to obtain the experimental results. 
-Typical evaluation approaches include:
-
-\begin{itemize}
-    \item If you solve a classification/recognition, you need to present confusion matrix and related performance such as accuracy, F1, precision.  
-    \item For detection problem, you need to illustrate IoU, AP 
-    \item For image quality, using PSNR, SSIM metrics
-    \item For key point or landmark detection, using OKS, PDJ
-    \item Report the mean with standard error or standard deviation from statistical analysis.
-\end{itemize}
-
-Equations for the metrics can also be included, for example:
-\begin{equation}
-    F_1 = 2 \times \frac{\text{Precision} \times \text{Recall}}
-    {\text{Precision} + \text{Recall}}
-\end{equation}
+\section{Evaluation Strategy and Metrics}
+\label{sec:r-eval}
+\todo{to be written}
 
 \section{Quantitative Results}
+\label{sec:r-quant}
+\todo{to be written}
 
-Present the numerical performance of your model in a clear, structured format.
-Use tables to summarize accuracy, precision, recall, F1-score, RMSE, or other relevant metrics.
+\subsection{RQ1: Does Transfer Help a New Station?}
+\label{sec:r-rq1}
+\todo{to be written}
 
-\begin{table}[!htbp]
-\centering
-\caption{Performance comparison between baseline and proposed models}
-\label{tab:performance_comparison}
-\begin{tabular}{lcccc}
-\hline
-\textbf{Model} & \textbf{Accuracy (\%)} & \textbf{Precision} & \textbf{Recall} & \textbf{F1-score} \\
-\hline
-Baseline CNN & 91.24 & 0.90 & 0.91 & 0.90 \\
-Proposed Model & \textbf{94.67} & \textbf{0.94} & \textbf{0.95} & \textbf{0.94} \\
-\hline
-\end{tabular}
-\end{table}
+\subsection{RQ2: How Strongly Should the Model Stay Close to Its Source?}
+\label{sec:r-rq2}
+\todo{to be written}
 
-Each table must be referenced in the text (e.g., “as shown in Table~\ref{tab:performance_comparison}”).
-
-\vspace{0.3cm}
-\noindent\textbf{Statistical Analysis:} If applicable, include additional statistical results such as mean, standard deviation,
-or confidence intervals:
-\begin{itemize}
-    \item Report the average of multiple runs.
-    \item Include standard error or standard deviation values.
-    \item Use plots (bar charts or line graphs) to illustrate consistency across trials.
-\end{itemize}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.8\textwidth]{Images/result example.png}
-\caption{Training and validation accuracy over epochs.}
-\label{fig:accuracy_plot}
-\end{figure}
-
-All plots must include axis labels, legends, and units if applicable.
+\subsection{RQ3: Which Stations Gain from Transfer?}
+\label{sec:r-rq3}
+\todo{to be written}
 
 \section{Qualitative Results}
+\label{sec:r-qual}
+\todo{to be written}
 
-If your project involves visual outputs (e.g., images, segmentation masks, time-series curves,
-predictions, or attention maps), present qualitative examples and discuss them.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{Images/example of qualitative results.png}
-\caption{Examples of qualitative results produced by the proposed system.}
-\label{fig:qualitative_results}
-\end{figure}
-
-Describe what the figures demonstrate and how they support your claims.
-
-\begin{quote}
-Example:  
-``Figure~\ref{fig:qualitative_results} shows that the proposed model successfully identifies
-objects with higher precision and fewer false detections compared to the baseline model.’’
-\end{quote}
-
-\section{Error Analysis and Discussion}
-
-Analyze where and why the model performs poorly. This section demonstrates critical
-thinking and understanding of the system’s limitations.
-
-\begin{itemize}
-    \item Identify failure cases or scenarios where performance drops.
-    \item Discuss potential causes (data imbalance, noise, model bias, etc.).
-    \item Suggest possible improvements or alternative solutions.
-\end{itemize}
-
-\begin{quote}
-Example:  
-``The model occasionally misclassifies small or overlapping vehicles due to insufficient
-representation of such samples in the training set.’’
-\end{quote}
+\section{Error Analysis and Limitations}
+\label{sec:r-error}
+\todo{to be written}
 
 \section{Comparison with Existing Works}
+\label{sec:r-compare}
+\todo{to be written}
 
-If previous studies or public benchmarks are available, include a comparison table:
+\section{Ablation Studies}
+\label{sec:r-ablation}
+\todo{to be written}
 
-\begin{table}[!htbp]
-\centering
-\caption{Comparison with existing state-of-the-art models}
-\label{tab:comparison_sota}
-\begin{tabular}{lcccc}
-\hline
-\textbf{Method} & \textbf{Year} & \textbf{Accuracy (\%)} & \textbf{F1-score} & \textbf{Remarks} \\
-\hline
-Method~A~\cite{wei2019colight} & 2021 & 91.8 & 0.90 & Baseline CNN model \\
-Method~B~\cite{wei2019presslight} & 2023 & 93.4 & 0.92 & Transformer-based approach \\
-\textbf{Proposed Method} & 2025 & \textbf{94.7} & \textbf{0.94} & Improved learning efficiency \\
-\hline
-\end{tabular}
-\end{table}
+\section{Summary}
+\label{sec:r-summary}
+\todo{to be written}
 
-Discuss differences in datasets, architectures, or training conditions to ensure fair comparison.
-
-\section{Ablation Studies (if applicable)}
-
-For models with multiple components, conduct ablation experiments to analyze
-the contribution of each module or parameter.
-
-\begin{table}[!htbp]
-\centering
-\caption{Ablation study results for model components}
-\label{tab:ablation}
-\begin{tabular}{lcc}
-\hline
-\textbf{Configuration} & \textbf{Accuracy (\%)} & \textbf{F1-score} \\
-\hline
-Without Attention Module & 92.10 & 0.91 \\
-Without Batch Normalization & 93.05 & 0.92 \\
-Full Model (Proposed) & \textbf{94.67} & \textbf{0.94} \\
-\hline
-\end{tabular}
-\end{table}
-
-Explain how each modification affects performance and what insights are drawn.
-
-\section*{Writing Tips}
-
-\begin{itemize}
-    \item Every figure and table must be referenced and explained in text.
-    \item Use consistent formatting for metric names and values.
-    \item Include both quantitative and qualitative discussions.
-    \item Be honest about limitations; do not overclaim results.
-    \item Keep explanations objective, avoiding subjective terms like “very good” or “excellent’’.
-\end{itemize}
