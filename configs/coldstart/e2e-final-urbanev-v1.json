@@ -1,0 +1,176 @@
+{
+  "description": "UrbanEV-only copy of e2e-final-v1.json (lead decision 2026-12-10): UrbanEV dev-v4 is complete, so its Final is locked and run before CHARGED. Only the datasets block differs from the template; lambda_grid and dev_lambda_star come from the 21 UrbanEV dev-v4 runs.",
+  "locked": true,
+  "cohort_file": "configs/coldstart/cohort-v1.json",
+  "salt": "coldstart-139-v1",
+  "forced_source_file": "configs/coldstart/old-final-stations.json",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "k_grid": [
+    1,
+    2,
+    4,
+    7,
+    14,
+    28,
+    56
+  ],
+  "lambda_grid": [
+    0.01,
+    0.1,
+    1.0,
+    10.0,
+    100.0,
+    1000.0,
+    10000.0,
+    100000.0,
+    1000000.0
+  ],
+  "dev_lambda_star": {
+    "rule": "geometric median of dev lambda*(k) over dev seed runs (#139 eq. 11)",
+    "source_runs": [
+      "coldstart-20261208T180846Z-a6b5b71-s2-k28",
+      "coldstart-20261208T182135Z-a6b5b71-s2-k56",
+      "coldstart-20261208T183722Z-a6b5b71-s2-k14",
+      "coldstart-20261208T174045Z-a6b5b71-s2-k4",
+      "coldstart-20261208T190119Z-a6b5b71-s2-m9",
+      "coldstart-20261209T072223Z-a6b5b71-s1-k4",
+      "coldstart-20261209T052148Z-a6b5b71-s0-k14",
+      "coldstart-20261209T053308Z-a6b5b71-s0-k28",
+      "coldstart-20261209T053308Z-a6b5b71-s1-k28",
+      "coldstart-20261209T072224Z-a6b5b71-s0-k4",
+      "coldstart-20261209T060041Z-a6b5b71-s1-k56",
+      "coldstart-20261209T052149Z-a6b5b71-s1-k14",
+      "coldstart-20261209T051053Z-a6b5b71-s1-k7",
+      "coldstart-20261209T051053Z-a6b5b71-s0-k7",
+      "coldstart-20261209T041946Z-a6b5b71-s1-k1-2",
+      "coldstart-20261209T040118Z-a6b5b71-s0-k1-2",
+      "coldstart-20261209T060042Z-a6b5b71-s0-k56",
+      "coldstart-20261208T175810Z-a6b5b71-s2-k7",
+      "coldstart-20261208T132853Z-a6b5b71-s2-k1-2",
+      "coldstart-20261209T073539Z-a6b5b71-s1-m9",
+      "coldstart-20261209T073539Z-a6b5b71-s0-m9"
+    ],
+    "manifest_sha256": {
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T180846Z-a6b5b71-s2-k28/manifest.json": "040352a836ab3f2c983adce72715bc62d093ef229a09f51d7f0db875775b53d6",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T182135Z-a6b5b71-s2-k56/manifest.json": "f340d192a4105dae5315535fbeb53fcffa4eb328b58c9ed977d2107d511a9e4e",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T183722Z-a6b5b71-s2-k14/manifest.json": "e7e9a5028b7890743484bbb604a83caa770f7128ac9ccf2686bbc23467e02b5a",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T174045Z-a6b5b71-s2-k4/manifest.json": "49ca57bbd338fb07675a88451cada4b690f0e847aa866d88882c414e9b918053",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_m9/runs_urbanev_e2e-dev-v4_s2_m9/runs/coldstart-20261208T190119Z-a6b5b71-s2-m9/manifest.json": "283ce3665a94e7e1013a7dfa42e707054595da5b179b5a1a87d7822135c783cf",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T072223Z-a6b5b71-s1-k4/manifest.json": "835f6f89b7a057af26352f1f061067e28393747d31555f28caeaffd77b42f99c",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T052148Z-a6b5b71-s0-k14/manifest.json": "716e1efa8d01421b7ce293b8c640c0c409ae64428bd7d2961f4582c99956d2e4",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T053308Z-a6b5b71-s0-k28/manifest.json": "18548952103465fbb5593ab402e4bcfaae8aea96cbeef7e425364fe26e60de4e",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T053308Z-a6b5b71-s1-k28/manifest.json": "c903e0ec6247dbcf35f3c90db03b23d5948f53159ac19ead3f9da6ba250d8d7f",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T072224Z-a6b5b71-s0-k4/manifest.json": "4886dcb7aae15e162c4e2007325261a4527f1a8bd1e2be05ede695fa03855d77",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T060041Z-a6b5b71-s1-k56/manifest.json": "ebbc226874eeb4519f1564fcfaed59b1d1ca42108fb3210e19360d72e3eca3c7",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T052149Z-a6b5b71-s1-k14/manifest.json": "33f9176384b61ec6010b107b9322feb85fa9bca713c4c00bc8e6faa6811b2a65",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T051053Z-a6b5b71-s1-k7/manifest.json": "840c10368dc18575bfb0f86d8921ab0389cd8e9ab931d2a05a132d58cd6da126",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T051053Z-a6b5b71-s0-k7/manifest.json": "ba4c5797986bbd6ff0c2aeee4d09b780e252a0275d1979dc2c82dc4589bd623a",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T041946Z-a6b5b71-s1-k1-2/manifest.json": "68ae5f1fa78c0b3052cb9ac2b72094889d22a9bfce7b45b875a1936d3afc5e66",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T040118Z-a6b5b71-s0-k1-2/manifest.json": "9e41744099cc3ff056e34320621232b9f863a60eb56da91c5e9bd4631755fd5b",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T060042Z-a6b5b71-s0-k56/manifest.json": "db8a526fdd7c3f6e445da1bc55632b7dff8fb0bc883bfa34e760e261b3e3cc27",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T175810Z-a6b5b71-s2-k7/manifest.json": "0e7ce61449036c2fb2c845348c79e561dd3129ad907065a46d07fd304785c796",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T183722Z-a6b5b71-s2-k1,2/manifest.json": "a5bbf542c7bb6a76f4b84093dd1fdef1224c0d8028ea91f1e312e5d470807ed3",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/runs_urbanev_e2e-dev-v4_s01_m9/runs/coldstart-20261209T073539Z-a6b5b71-s1-m9/manifest.json": "e43488a2b0ae50b1c9de7fe5ebe95f42b9284f5666b0dea9bbaefe13223a5491",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/runs_urbanev_e2e-dev-v4_s01_m9/runs/coldstart-20261209T073539Z-a6b5b71-s0-m9/manifest.json": "092542c4da76d28ec8be6663b9ff302d802b0ba162ca201f6511f3477a6c6cc9"
+    },
+    "lambda_star": {
+      "urbanev": {
+        "1": 100.00000000000004,
+        "2": 100.00000000000004,
+        "4": 999.9999999999998,
+        "7": 177.82794100389225,
+        "14": 10.000000000000002,
+        "28": 0.5623413251903491,
+        "56": 0.5623413251903491
+      }
+    }
+  },
+  "train_from": "configs/coldstart/tuned-settings-v2.json",
+  "train": {
+    "window_sampling": "station-seed-k-v1",
+    "hidden": 64,
+    "head": 64,
+    "lr": 0.001,
+    "batch_windows": 128,
+    "initial_steps": 100,
+    "daily_steps": 10,
+    "chunk_size": 400,
+    "amp": true
+  },
+  "pretrain": {
+    "source_scope": "city",
+    "batch": 2048
+  },
+  "chronos": {
+    "model": "amazon/chronos-2",
+    "batch": 100
+  },
+  "datasets": {
+    "urbanev": {
+      "files": [
+        "data/processed/urbanev/issue16-start-v1-20261017/hourly.csv"
+      ]
+    }
+  },
+  "lambda_grid_source": {
+    "rule": "integer decades 10^j for every j between the smallest dev j_lo and the largest dev j_hi of each dataset (union over datasets, over all dev seed runs and k), plus the rounded decade (half up) of every dev lambda* (#139 section 8)",
+    "decades_by_dataset": {
+      "urbanev": {
+        "j_min": -2,
+        "j_max": 6
+      }
+    },
+    "source_runs": [
+      "coldstart-20261208T180846Z-a6b5b71-s2-k28",
+      "coldstart-20261208T182135Z-a6b5b71-s2-k56",
+      "coldstart-20261208T183722Z-a6b5b71-s2-k14",
+      "coldstart-20261208T174045Z-a6b5b71-s2-k4",
+      "coldstart-20261208T190119Z-a6b5b71-s2-m9",
+      "coldstart-20261209T072223Z-a6b5b71-s1-k4",
+      "coldstart-20261209T052148Z-a6b5b71-s0-k14",
+      "coldstart-20261209T053308Z-a6b5b71-s0-k28",
+      "coldstart-20261209T053308Z-a6b5b71-s1-k28",
+      "coldstart-20261209T072224Z-a6b5b71-s0-k4",
+      "coldstart-20261209T060041Z-a6b5b71-s1-k56",
+      "coldstart-20261209T052149Z-a6b5b71-s1-k14",
+      "coldstart-20261209T051053Z-a6b5b71-s1-k7",
+      "coldstart-20261209T051053Z-a6b5b71-s0-k7",
+      "coldstart-20261209T041946Z-a6b5b71-s1-k1-2",
+      "coldstart-20261209T040118Z-a6b5b71-s0-k1-2",
+      "coldstart-20261209T060042Z-a6b5b71-s0-k56",
+      "coldstart-20261208T175810Z-a6b5b71-s2-k7",
+      "coldstart-20261208T132853Z-a6b5b71-s2-k1-2",
+      "coldstart-20261209T073539Z-a6b5b71-s1-m9",
+      "coldstart-20261209T073539Z-a6b5b71-s0-m9"
+    ],
+    "manifest_sha256": {
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T180846Z-a6b5b71-s2-k28/manifest.json": "040352a836ab3f2c983adce72715bc62d093ef229a09f51d7f0db875775b53d6",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T182135Z-a6b5b71-s2-k56/manifest.json": "f340d192a4105dae5315535fbeb53fcffa4eb328b58c9ed977d2107d511a9e4e",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T183722Z-a6b5b71-s2-k14/manifest.json": "e7e9a5028b7890743484bbb604a83caa770f7128ac9ccf2686bbc23467e02b5a",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T174045Z-a6b5b71-s2-k4/manifest.json": "49ca57bbd338fb07675a88451cada4b690f0e847aa866d88882c414e9b918053",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_m9/runs_urbanev_e2e-dev-v4_s2_m9/runs/coldstart-20261208T190119Z-a6b5b71-s2-m9/manifest.json": "283ce3665a94e7e1013a7dfa42e707054595da5b179b5a1a87d7822135c783cf",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T072223Z-a6b5b71-s1-k4/manifest.json": "835f6f89b7a057af26352f1f061067e28393747d31555f28caeaffd77b42f99c",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T052148Z-a6b5b71-s0-k14/manifest.json": "716e1efa8d01421b7ce293b8c640c0c409ae64428bd7d2961f4582c99956d2e4",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T053308Z-a6b5b71-s0-k28/manifest.json": "18548952103465fbb5593ab402e4bcfaae8aea96cbeef7e425364fe26e60de4e",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T053308Z-a6b5b71-s1-k28/manifest.json": "c903e0ec6247dbcf35f3c90db03b23d5948f53159ac19ead3f9da6ba250d8d7f",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T072224Z-a6b5b71-s0-k4/manifest.json": "4886dcb7aae15e162c4e2007325261a4527f1a8bd1e2be05ede695fa03855d77",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T060041Z-a6b5b71-s1-k56/manifest.json": "ebbc226874eeb4519f1564fcfaed59b1d1ca42108fb3210e19360d72e3eca3c7",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T052149Z-a6b5b71-s1-k14/manifest.json": "33f9176384b61ec6010b107b9322feb85fa9bca713c4c00bc8e6faa6811b2a65",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T051053Z-a6b5b71-s1-k7/manifest.json": "840c10368dc18575bfb0f86d8921ab0389cd8e9ab931d2a05a132d58cd6da126",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T051053Z-a6b5b71-s0-k7/manifest.json": "ba4c5797986bbd6ff0c2aeee4d09b780e252a0275d1979dc2c82dc4589bd623a",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T041946Z-a6b5b71-s1-k1-2/manifest.json": "68ae5f1fa78c0b3052cb9ac2b72094889d22a9bfce7b45b875a1936d3afc5e66",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T040118Z-a6b5b71-s0-k1-2/manifest.json": "9e41744099cc3ff056e34320621232b9f863a60eb56da91c5e9bd4631755fd5b",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/coldstart-20261209T060042Z-a6b5b71-s0-k56/manifest.json": "db8a526fdd7c3f6e445da1bc55632b7dff8fb0bc883bfa34e760e261b3e3cc27",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T175810Z-a6b5b71-s2-k7/manifest.json": "0e7ce61449036c2fb2c845348c79e561dd3129ad907065a46d07fd304785c796",
+      "dev-v4-runs/runs_urbanev_e2e-dev-v4_s2_ALL/runs_urbanev_e2e-dev-v4_s2_ALL/runs/coldstart-20261208T183722Z-a6b5b71-s2-k1,2/manifest.json": "a5bbf542c7bb6a76f4b84093dd1fdef1224c0d8028ea91f1e312e5d470807ed3",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/runs_urbanev_e2e-dev-v4_s01_m9/runs/coldstart-20261209T073539Z-a6b5b71-s1-m9/manifest.json": "e43488a2b0ae50b1c9de7fe5ebe95f42b9284f5666b0dea9bbaefe13223a5491",
+      "dev-v4-runs/runs_urbanev_s01/runs_urbanev_e2e-dev-v4_s0+1_final/runs/runs_urbanev_e2e-dev-v4_s01_m9/runs/coldstart-20261209T073539Z-a6b5b71-s0-m9/manifest.json": "092542c4da76d28ec8be6663b9ff302d802b0ba162ca201f6511f3477a6c6cc9"
+    }
+  }
+}
