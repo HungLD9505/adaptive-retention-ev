@@ -1,0 +1,25 @@
+\chapter{Conclusion}\label{chap:conclusion}
+
+This chapter summarises what the thesis set out to do and what it found, discusses the main limitations of the study, and suggests directions for future work.
+
+\section{Summary of Achievements}
+
+The thesis asked how a newly opened EV charging station should forecast its energy demand for the next day when it has only between 1 and 56 days of its own history. To answer this, we built one daily replay in which seasonal naive forecasts, a model trained on the station alone, transfer from same-city stations with and without retention, and the zero-shot foundation model Chronos-2 were all scored on the same stations, hours and metric. The final evaluation used 261 held-out stations from UrbanEV and 435 from CHARGED.
+
+\paragraph{Transfer (RQ1).} Transferring a same-city model and fine-tuning it on the new station was more accurate than training on the station alone wherever both were evaluated, on both datasets. Zero-shot Chronos-2 was the most accurate method on both: the paired median error of fine-tuning was about 5\% higher on UrbanEV and 20--33\% higher on CHARGED.
+
+\paragraph{Retention (RQ2).} Holding the fine-tuned model near the source with a fixed L2-SP penalty, chosen on development stations, did not improve on plain fine-tuning. On UrbanEV the lowest error was found at the smallest tested positive $\lambda$ for every history length, and at the largest $\lambda$ the model was almost identical to the frozen source model, with a difference below 0.001\%. On CHARGED, L2-SP was no better than plain fine-tuning at short histories and 1.4--3.0\% worse from 14 days on, the adaptive schedule changed the error by at most 1.5\%, and the $\lambda$ curve carried over from UrbanEV without re-tuning was clearly worse at short histories. A weak penalty gave a small improvement on CHARGED that was found only after the fact; the development selection did not find it.
+
+\paragraph{Which stations gain (RQ3).} On both datasets, simple features of a station's first days were associated with how much it gained from transfer over training on the station alone, with the same direction in 35 of 52 feature and history combinations. These associations do not yet amount to a validated rule for deciding which stations should use transfer.
+
+In practical terms, for settings similar to these two datasets, an operator should first evaluate a zero-shot foundation model and use plain fine-tuning of a same-city model as the baseline for any trained approach. A retention penalty would have to be selected on development stations and shown to beat plain fine-tuning before it is used.
+
+\section{Limitations and Future Work}
+
+The study has several limitations, which Section~\ref{sec:limitations} discusses in full. The cold start is simulated by restricting the history of existing stations, so it cannot capture how demand develops right after a real opening. Both datasets contain processed values: UrbanEV energy is estimated from charging duration and rated power, and CHARGED treats imputed values as valid~\cite{urbanev2025,charged2025}. The statistical tests treat stations as independent, although stations in the same city share holidays and weather, and the station-level associations do not establish causes. A few runs deviate from the plan: on UrbanEV the 56-day results use four seeds instead of five because one run failed numerically twice, one CHARGED run used a different GPU, and the retention curve carried across datasets was estimated before all development seeds were available. These deviations are reported in Appendix~\ref{app:stats}.
+
+Future work could follow stations from their actual opening dates, complete the check of station-level associations in the direction from CHARGED to UrbanEV, and measure how stable the choice of $\lambda$ is across seeds. Whether station features can guide the choice of source stations should be tested on independent sets of stations. Finally, the same replay could be used to compare fine-tuning of foundation models such as Chronos-2 with and without retention, since zero-shot Chronos-2 was the strongest method in this study.
+
+\section{Final Remarks}
+
+The main lesson of this thesis is that, for day-ahead forecasting at new charging stations, the benefit comes from starting from a model trained on nearby stations, not from constraining how far that model may move afterwards. Reporting this negative result for retention, together with the strong performance of a zero-shot foundation model, gives a realistic baseline against which future methods for cold-start EV demand forecasting can be measured.

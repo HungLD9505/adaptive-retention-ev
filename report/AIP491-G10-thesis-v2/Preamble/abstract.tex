@@ -1,30 +1,7 @@
 \chapter*{Abstract}
-This thesis evaluates next-day hourly electric vehicle charging energy
-forecasts with 1--56 days of target history. A matched replay compares
-seasonal naive forecasts, target-only training, same-city transfer,
-L2-SP retention and zero-shot Chronos-2. The held-out Final evaluation covers
-261 UrbanEV test stations and 435 CHARGED test stations, with the CHARGED
-headline pooling five cities and Shenzhen (SZH) reported separately. Accuracy is
-summarised with station-relative mean absolute error (MAE) and paired
-sign tests with Holm adjustment.
+\normalsize
 
-On both datasets, free fine-tuning from a same-city source (M7) improved on
-target-only training and on the naive baselines. Zero-shot Chronos-2 was the
-strongest forecast: M7 had about 5\% higher paired median MAE on UrbanEV and
-20--33\% higher on the CHARGED headline. Fixed L2-SP with a development-selected
-coefficient (M8) did not improve on M7 on either dataset, the data-adaptive
-schedule (M9) changed M8 by at most a few percent, and a coefficient curve
-transferred from the other dataset without re-tuning was worse on CHARGED at
-short histories. Prefix characteristics were associated with the gain from
-transfer on both datasets, with the same sign in 35 of 52 feature--history
-cells; a validated station-selection rule remains open.
-
-UrbanEV at 56 days uses four seeds because M3 produced a non-finite
-forecast for seed 3 on both attempts. One CHARGED Final run used an NVIDIA L4
-instead of a T4. The CHARGED development coefficient used for M8\ensuremath{'}
-on UrbanEV was estimated from two seeds, and the UrbanEV $\lambda$ grid omits
-$10^{-5}$ to $10^{-3}$, which its declared rule would include.
+A newly opened electric vehicle charging station has only a few days of its own records, yet its operator already needs a forecast of how much energy the station will deliver in each hour of the next day. This project studies whether such a station should borrow knowledge from older stations in the same city, and how strongly a borrowed model should stay close to what it learned from those stations. We pretrain a small neural network (a GRU or a DLinear model, chosen on development stations) on source stations, adapt it to each new station by fine-tuning, with or without an L2-SP penalty that keeps the weights near the source model, and compare it with seasonal naive forecasts, a model trained only on the new station, a frozen source model and the zero-shot foundation model Chronos-2. All methods are evaluated in the same daily replay, in which each new station starts with between 1 and 56 days of history and every forecast is issued before its labels are seen. The experiments use two public datasets: UrbanEV from Shenzhen, with 261 test stations, and CHARGED from six cities, with 435 test stations. On both datasets, fine-tuning a same-city model was more accurate than training on the new station alone and than the naive baselines. Zero-shot Chronos-2 was the most accurate method overall: the median error of fine-tuning was about 5\% higher on UrbanEV and 20--33\% higher on CHARGED. Keeping the fine-tuned model close to the source did not improve on plain fine-tuning on either dataset, a schedule that relaxes the penalty as data accumulate changed the error by at most a few percent, and a penalty strength carried over from the other dataset was worse on CHARGED at short histories. Simple characteristics of the first days at a station were associated with how much it gained from transfer, with the same direction on both datasets in 35 of 52 cases. Overall, plain fine-tuning is a sound baseline for new stations, retention regularisation adds little, and pretrained foundation models set the bar that any trained model must reach.
 
 \vspace{0.5cm}
-\noindent\textbf{Keywords:} electric vehicle charging, demand forecasting,
-transfer learning, cold start, L2-SP, time-series foundation models
+\noindent\textbf{Keywords:} electric vehicle charging; demand forecasting; transfer learning; cold start; time-series foundation models.

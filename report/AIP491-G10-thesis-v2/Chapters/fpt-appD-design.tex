@@ -1,0 +1,45 @@
+\chapter{Design Choices and Tuning Details}\label{app:design}
+
+This appendix collects details of the method in Chapter~\ref{chap:methods} that are needed for reproduction but not for following the method: the design choices made without a direct literature reference, the gradient of the L2-SP objective, the backbone conventions of the implementation, and the bookkeeping of the tuning and the oracle grid.
+
+\section{Summary of design choices}\label{sec:m-ours}
+
+The following choices are our own rather than taken from a reference. Each was fixed before the final evaluation and is listed with its reason in Appendix~\ref{app:constants}:
+\begin{itemize}
+  \item the 24\,h input window and 1\,h stride;
+  \item the two-layer head and clipping at zero;
+  \item the fallback of the weekly seasonal naive forecast (M2);
+  \item the DLinear moving-average kernel of 5;
+  \item the backbone tie rule;
+  \item the hash thresholds of the station split;
+  \item $T_0$ at the dataset midpoint;
+  \item the start range and extension limit of the $\lambda$ bracketing;
+  \item four grid points per decade;
+  \item the log--log interpolation of the adaptive schedule (M9);
+  \item the retention distance;
+  \item the RQ3 station features (Chapter~\ref{chap:setup}).
+\end{itemize}
+The method codes follow the numbering of the original research framework, in which the numbers M4 and M6 are unused.
+
+\section{Gradient of the L2-SP objective}\label{app:design-grad}
+
+The gradient of the objective in Eq.~\eqref{eq:l2sp} is
+\begin{equation}
+\frac{\partial\mathcal L}{\partial\theta}=\frac{1}{|C_T|}\sum_{(i,h)\in C_T}
+\operatorname{sign}\big(\hat{\tilde y}_{i,h}-\tilde y_{i,h}\big)\,\frac{\partial\hat{\tilde y}_{i,h}}{\partial\theta}
++2\lambda\,(\theta-\theta_\src).
+\label{eq:grad}
+\end{equation}
+The absolute value has no derivative at zero, so a subgradient is used there; PyTorch takes the value 0. With continuous predictions an exact tie is practically never hit, and elsewhere the derivative of the absolute-error term is $\pm 1$ times the model gradient. The L2-SP term is differentiable everywhere.
+
+\section{Backbone conventions}\label{app:design-backbone}
+
+Eq.~\eqref{eq:gru} shows the GRU in the form of Cho et al.~\cite{cho2014}. The implementation uses PyTorch's equivalent convention, in which the update gate multiplies $\mathbf h_{t-1}$ instead of $\hat{\mathbf h}_t$ (the gate is $1-\mathbf u_t$) and the reset gate is applied after the recurrent matrix product. The LSTM follows the PyTorch gate order and uses two bias vectors. In DLinear, the centred moving average that gives the trend uses replicate padding at both ends of the 24-step window.
+
+\section{Tuning bookkeeping}\label{app:design-tpe}
+
+The development tuning subset of Section~\ref{sec:m-tpe} has 50 development stations per dataset. They were chosen by a salted hash (salt \texttt{coldstart-139-v1|tune-subset}) from the development stations outside the 100-station development subset of the earlier development runs. The search space and budget are stored in the configuration file \texttt{tune-dev-v1.json} (in \texttt{configs/coldstart/}), and the chosen settings in \texttt{tuned-settings-v2.json}, whose backbone tie tolerance is 0. The start range and extension limit of the $\lambda$ bracketing come from the development configuration \texttt{e2e-dev-v3.json}. The tuning run IDs and the best objectives per backbone are listed in Table~\ref{tab:r-tuning}.
+
+\section{Final \texorpdfstring{$\lambda$}{lambda} grid of the oracle}\label{app:design-grid}
+
+The final $\lambda$ grids of the oracle (Section~\ref{sec:m-cross}) were fixed before the final evaluation. A crossed development bracket is recorded with both of its ends and counted by its sorted values when the final grid is formed. The CHARGED grid is stored with the run tag \texttt{coldstart-final-charged-v1}.
