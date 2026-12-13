@@ -1,0 +1,806 @@
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+% ================================================================ PART 2 (Tran Manh Hung)
+% Data understanding, processing and experimental protocol (checklist items 2.1-2.40).
+% Thesis Chapter 3 (+ \S4.1, \S4.5, \S4.6, Appendix B). Pipeline order:
+% Dataset -> EDA -> Cleaning -> Station split -> Temporal split (T0) -> Cold-start history (k)
+% -> Scaling -> Features -> Windows -> Daily replay -> Scoring.
+% Running example: UrbanEV test station 1830 (Shenzhen), k = 7, history 24--30 Nov 2022.
+% Numbers recomputed from data/processed/urbanev/.../hourly.csv and the raw charge_5min/1830.csv:
+% /private/tmp/claude-501/s/395369050444/scratchpad/build-p2v3/{facts.py,facts_charged.py,dup2.py,fig_p2v3.py}
+
+% Small helpers for this part only.
+\newcommand{\ptwoQ}[1]{{\small\color{Ash}#1}}
+\newcommand{\ptwoEx}{\textcolor{Accent}{\textbf{Station 1830}}}
+\tikzset{
+  ptwobox/.style={draw=TableRule,line width=.45pt,align=center,inner sep=4pt,font=\small,execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  ptwohist/.style={draw=TableRule,line width=.4pt,fill=Accent!25},
+  ptwoeval/.style={draw=TableRule,line width=.4pt,fill=ResultBlue},
+  ptwosrc/.style={draw=TableRule,line width=.4pt,fill=HeaderBlue},
+  ptwoun/.style={draw=Rule,line width=.4pt,dashed,fill=white},
+}
+
+% ================================================================ A. DATASET AND DATA UNDERSTANDING
+% ---------------------------------------------------------------- 1 Pipeline overview (2.1)
+\setdeckpart{Data pipeline}
+\shortref{Thesis Ch.~3, Fig.~3.3, Table~3.1, \S4.1}
+\begin{frame}{Eleven steps from raw files to scores}
+\centering
+\vspace{-0.15cm}
+\begin{tikzpicture}[s/.style={ptwobox,text width=1.95cm,minimum height=1.75cm,font=\footnotesize,inner sep=3pt},
+                    g/.style={font=\scriptsize\bfseries,text=Ash}]
+  \foreach \i/\t/\d/\c [count=\n] in {
+     0/Dataset/{UrbanEV,\\CHARGED}/ResultBlue!60,
+     1/EDA/{busy vs.\ sparse,\\city profiles}/ResultBlue!60,
+     2/Cleaning/{hourly series,\\5 exclusion reasons}/ResultBlue!60,
+     3/Station split/{source / dev.\ / test}/HeaderBlue!70,
+     4/Temporal split/{cut date $T_0$}/HeaderBlue!70,
+     5/Cold-start history/{last $k$ days}/HeaderBlue!70}
+    \node[s,fill=\c] (p\n) at (\i*2.33,0) {\textbf{\n\enspace\t}\\[2pt]\d};
+  \foreach \i/\t/\d/\c [count=\n from 7] in {
+     5/Scaling/{one level\\per station}/white,
+     4/Features/{24\,h + mask\\+ calendar}/white,
+     3/Windows/{48\,h, step 1\,h}/white,
+     2/Daily replay/{forecast,\\then reveal}/Accent!10,
+     1/Scoring/{same hours\\for all methods}/Accent!10}
+    \node[s,fill=\c] (p\n) at (\i*2.33,-2.4) {\textbf{\n\enspace\t}\\[2pt]\d};
+  \foreach \a/\b in {1/2,2/3,3/4,4/5,5/6,7/8,8/9,9/10,10/11} \draw[flowarr] (p\a) -- (p\b);
+  \draw[flowarr] (p6) -- (p7);
+  \node[g,anchor=south] at ($(p1.north)!0.5!(p3.north)$) {DATA};
+  \node[g,anchor=south] at ($(p4.north)!0.5!(p6.north)$) {WHO AND WHEN};
+  \node[g,anchor=north] at ($(p7.south)!0.5!(p9.south)$) {MODEL INPUT};
+  \node[g,anchor=north] at ($(p10.south)!0.5!(p11.south)$) {EVALUATION};
+  \node[draw=Accent,dashed,line width=.6pt,fill=Accent!5,inner sep=3pt,font=\footnotesize,text width=1.75cm,align=center] at (-0.1,-2.4) {\textbf{\color{Accent}Running example}\\[2pt]UrbanEV station 1830, $k=7$};
+\end{tikzpicture}
+
+\vspace{0.2cm}
+{\small\key{$T_0$} = midpoint cut date: \textbf{1 Dec 2022} (UrbanEV), \textbf{1 Jul 2023} (CHARGED).\par}
+\speak{Phần hai trả lời ba câu hỏi: dữ liệu nào được dùng, được dùng vào lúc nào, và mọi phương pháp được chấm điểm ra sao. Nếu ba điều này không chặt, mọi kết quả ở phần ba và bốn đều có thể sai mà không ai thấy. Sơ đồ là toàn bộ đường đi của dữ liệu, em đi đúng theo thứ tự mười một bước. Hàng trên: hai dataset, phân tích khám phá, làm sạch; rồi chia trạm, cắt thời gian và chỉ giữ k ngày cho trạm mới. Hàng dưới: đưa mỗi trạm về cùng thang đo, tạo đầu vào, cắt cửa sổ train, phát lại từng ngày và chấm điểm. Một khái niệm dùng suốt phần này: T0 là ngày cắt ở giữa mỗi dataset, 1 tháng 12 năm 2022 cho UrbanEV và 1 tháng 7 năm 2023 cho CHARGED; phần sau T0 là giai đoạn đánh giá. Để thấy dữ liệu thay đổi thế nào, em theo một trạm thật từ file gốc đến lúc được chấm điểm: trạm 1830 của UrbanEV, với k bằng 7 ngày.}
+\end{frame}
+
+% ---------------------------------------------------------------- 2 Dataset selection (2.2)
+\setdeckpart{1 Dataset}
+\shortref{Thesis \S1.5, \S2.4, \S3.1.1; Li et al.\ (2025); Guo et al.\ (2025); Ansari et al.\ (2025)}
+\begin{frame}{What the two releases provide}
+\centering\footnotesize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{6pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.3\textwidth}|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.28\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Property} & \textbf{UrbanEV} & \textbf{CHARGED}\\\hline
+public, so the study can be checked & public, Scientific Data 2025 & public, Scientific Data 2025\\\hline
+one energy series per station & station-level release & one series per site\\\hline
+many older stations in one city to borrow from & 1,682 stations, one city & 4,280 sites, six cities\\\hline
+a second dataset, to see if findings repeat & \multicolumn{2}{c|}{two independent releases}\\\hline
+zero-shot Chronos-2 & \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.56\textwidth+2\tabcolsep+0.42pt\relax}|}{not known to be in Chronos-2 pretraining}\\\hline
+\rowcolor{ResultBlue!50}period, resolution & Sep 2022 -- Feb 2023, 5 min & Apr -- Sep 2023, 1 h\\\hline
+\rowcolor{ResultBlue!50}energy values & estimated (duration $\times$ power) & 11.7\% filled by publisher\\\hline
+\end{evidencetable}
+
+\vspace{0.15cm}\small
+\key{Used:} UrbanEV and CHARGED, each about six months of hourly demand.\par
+{\footnotesize\color{Ash}Counts: series in the releases before cleaning (charge\_5min/ files; volume.csv columns).}
+\speak{Hai bộ dữ liệu cung cấp gì cho nghiên cứu, và chúng khác nhau thế nào? Em đi qua từng thuộc tính. Một, dữ liệu phải công khai để người khác kiểm tra lại được; cả hai công bố năm 2025 trên Scientific Data. Hai, cần chuỗi năng lượng của từng trạm, vì bài toán là dự báo cho một trạm; UrbanEV có bản theo trạm, bên cạnh bản tổng theo vùng dùng cho benchmark của họ, nhóm dùng bản theo trạm; CHARGED cho một chuỗi theo mỗi site. Ba, cần nhiều trạm cũ cùng thành phố để làm nguồn transfer: UrbanEV có 1.682 trạm ở một thành phố, CHARGED có 4.280 site ở sáu thành phố, đếm trực tiếp từ file phát hành trước khi làm sạch. Bốn, cần một dataset thứ hai để xem kết quả có lặp lại không. Năm, với Chronos-2 zero-shot, hai bộ này không nằm trong danh sách dữ liệu thật mà Chronos-2 công bố đã dùng để pretrain, nên không biết là có trong dữ liệu pretrain của nó; đây là một mô tả, không phải một tiêu chí chọn mà luận văn nêu. Hai hàng cuối là chỗ hai bộ khác nhau: UrbanEV từ 1 tháng 9 năm 2022 đến 28 tháng 2 năm 2023, năm phút một giá trị, năng lượng được ước lượng; CHARGED từ 1 tháng 4 đến 30 tháng 9 năm 2023, một giờ một giá trị, khoảng 11,7 phần trăm được nhà công bố điền. Hai slide sau đi vào từng bộ. Việc giữ hai dataset tách biệt đã nêu ở phần một. Kết luận: chọn UrbanEV và CHARGED, mỗi bộ khoảng sáu tháng.}
+\end{frame}
+
+% ---------------------------------------------------------------- 3 UrbanEV (2.3)
+\shortref{Thesis \S3.1.1; Li et al.\ (2025); data: UrbanEV station-raw (charge\_5min/1830.csv, pile\_rated\_power.csv)}
+\begin{frame}{UrbanEV energy is estimated, not metered}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.4\textwidth}
+\small
+\key{Origin}\enspace Li et al.\ (2025), Shenzhen,\\1 Sep 2022 -- 28 Feb 2023 (181 days)\par\medskip
+\key{Files used}\par\smallskip
+\footnotesize
+\texttt{charge\_5min/}\textit{id}\texttt{.csv}: one per station; 1,682 files of 52,128 rows ($181\times288$)\par\smallskip
+\texttt{station\_information.csv}: location, piles\par\smallskip
+\texttt{pile\_rated\_power.csv}: kW per pile\par\medskip
+\small\key{Unit}\enspace \texttt{volume} = kWh in one 5-minute interval
+\end{column}
+\begin{column}{0.57\textwidth}
+\centering
+{\small One series = a station = \textbf{all piles} of a location.\\\ptwoEx: 20 DC piles, each rated 180\,kW}\par\vspace{0.15cm}
+\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.12}
+\begin{evidencetable}{|l|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{30 Nov} & \textbf{busy piles} & \textbf{duration, h} & \textbf{volume, kWh}\\\hline
+00:00 & 7 & 0.583 & 105\\\hline
+00:15 & 20 & 1.667 & 300\\\hline
+10:50 & 1 & 0.083 & 15\\\hline
+11:00 & -- & -- & -- (empty)\\\hline
+\end{evidencetable}
+
+\vspace{0.3cm}
+\begin{tikzpicture}
+\node[ptwobox,fill=ResultBlue!60,text width=6.6cm,font=\small] {\texttt{volume} $=$ \texttt{duration} $\times$ rated power\\[2pt]$1.667\text{ h}\times180\text{ kW}=300$ kWh\\[2pt]{\footnotesize holds on all 46,741 non-empty rows of 1830}};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{-0.1cm}
+{\small\key{Consequence:} energy is \textbf{estimated} (a busy pile counts at full rated power), not metered; 1830 has 5,387 empty rows of 52,128.}
+\speak{UrbanEV, Li và cộng sự 2025, dữ liệu Thâm Quyến từ 1 tháng 9 năm 2022 đến 28 tháng 2 năm 2023, 181 ngày. Bản theo trạm có một file cho mỗi trạm, tổng 1.682 file; mỗi file 52.128 dòng, đúng bằng 181 ngày nhân 288 khoảng năm phút. Hai file phụ cho biết vị trí, số trụ và công suất định mức của từng trụ. Cột năng lượng là volume, đơn vị kWh trong một khoảng năm phút. Trạm 1830 có 20 trụ DC, mỗi trụ 180 kW. Lúc 0 giờ 15 ngày 30 tháng 11, cả 20 trụ bận, duration là 1,667 giờ, tức 20 trụ nhân 5 phút, và volume là 300 kWh, đúng bằng 1,667 nhân 180. Em kiểm tra trên toàn bộ 46.741 dòng có số liệu của trạm này: volume luôn bằng duration nhân 180. Nghĩa là năng lượng UrbanEV không phải số đo công tơ mà là ước lượng: trụ bận được tính như chạy hết công suất định mức, đúng như mục 3.1.1 nêu. Nếu cả 20 trụ chạy trọn một giờ thì tối đa là 20 nhân 180 bằng 3.600 kWh; giờ 0 ngày 30 tháng 11 của trạm này là 3.270 kWh, khoảng 90,8 phần trăm mức tối đa, cho thấy đây là một trạm rất lớn. Ở UrbanEV, một chuỗi là một trạm, tức một địa điểm có nhiều trụ, và chuỗi là tổng năng lượng của mọi trụ; luận văn gọi chung là station. Dòng 11 giờ trống hoàn toàn: đó là dữ liệu thiếu; trạm 1830 có 5.387 trên 52.128 dòng trống, em xử lý ở bước làm sạch.}
+\end{frame}
+
+% ---------------------------------------------------------------- 4 CHARGED (2.4)
+\shortref{Thesis \S3.1.1; Guo et al.\ (2025); data: CHARGED Zenodo release, \{city\}/info.csv, volume.csv}
+\begin{frame}{CHARGED: 11.7\% of values are filled}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\small
+\key{Origin}\enspace Guo et al.\ (2025), six cities,\\1 Apr -- 30 Sep 2023 (183 days)\par\medskip
+\key{Files per city}\par\smallskip
+\footnotesize
+\texttt{volume.csv}: \textbf{used}; kWh per hour, 4,392 hours $\times$ sites\par\smallskip
+\texttt{sites.csv}, \texttt{chargers.csv}, \texttt{info.csv}: sites and totals; duration, prices, weather, POI: not used\par\medskip
+
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering\footnotesize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|l|r|r|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Code} & \textbf{City} & \textbf{Chargers} & \textbf{Sites}\\\hline
+AMS & Amsterdam & 3,526 & 2,449\\\hline
+JHB & Johannesburg & 61 & 47\\\hline
+LOA & Los Angeles & 506 & 229\\\hline
+MEL & Melbourne & 64 & 63\\\hline
+SPO & S\~ao Paulo & 50 & 47\\\hline
+SZH & Shenzhen & 2,195 & 1,445\\\hline
+\rowcolor{ResultBlue}& \textbf{all} & \textbf{6,402} & \textbf{4,280}\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}{\scriptsize\color{Ash}Counts from each city's info.csv in the release.}
+\end{column}
+\end{columns}
+
+\vspace{0.2cm}
+{\small\key{Consequence:} about \textbf{11.7\%} of values were filled by the publisher yet all are marked valid: ``valid'' = \emph{present in the release}, not necessarily observed.\par}
+\speak{CHARGED, Guo và cộng sự 2025, gồm sáu thành phố: Amsterdam, Johannesburg, Los Angeles, Melbourne, São Paulo và Thâm Quyến, từ 1 tháng 4 đến 30 tháng 9 năm 2023, 183 ngày, đã theo giờ. Mỗi thành phố một thư mục; file nhóm dùng là volume.csv, ma trận 4.392 giờ nhân số site, đơn vị kWh mỗi giờ. Các file khác cho biết charger thuộc site nào và tổng của thành phố; thời gian sạc, giá, thời tiết, điểm quan tâm thì không dùng, vì model chỉ dùng năng lượng của chính trạm và lịch. Bảng đếm từ info.csv: 6.402 charger gom thành 4.280 site; Amsterdam và Thâm Quyến chiếm phần lớn, Johannesburg và São Paulo chỉ 47 site mỗi nơi. Ở CHARGED, nhà công bố gom các charger gần nhau thành một site bằng phân cụm (info.csv ghi tham số DBSCAN\_eps cho từng thành phố) và chuỗi là tổng năng lượng các charger của site; luận văn gọi chung là station. Hệ quả: một chuỗi có thể chỉ là một charger, như Melbourne 64 charger thành 63 site, hoặc là một trạm lớn như 1830; số charger chỉ lấy từ metadata, không suy ra từ chuỗi. Về chất lượng: nhà công bố cho biết khoảng 11,7 phần trăm giá trị đã được điền bằng nội suy hoặc chép giá trị lân cận, nhưng mọi giá trị đều được đánh dấu hợp lệ. Vậy ở CHARGED, hợp lệ nghĩa là có mặt trong file, chưa chắc đã được quan sát thật, và không thể đảo ngược từ file phát hành.}
+\end{frame}
+
+% ---------------------------------------------------------------- 6 EDA busy vs sparse (2.7)
+\setdeckpart{2 EDA}
+\shortref{Thesis \S3.1.3, Fig.~3.1; data: data/processed (UrbanEV, CHARGED AMS hourly.csv); thesis figure script}
+\begin{frame}{Sparse stations: a few days say little}
+\centering
+\vspace{-0.3cm}
+\includegraphics[width=0.95\textwidth]{Images/p2-example-stations.pdf}
+
+\vspace{0.05cm}
+{\small\key{Sparse}: long idle stretches, short irregular bursts; a few days say little about its typical day.}\par
+{\scriptsize\color{Ash}Stations of thesis Fig.~3.1, picked by rule (near-complete, non-constant): busy = 90th-percentile mean; sparse = 75th percentile among those with 40--85\% zero hours. Gaps = missing hours.\par}
+\speak{Bước hai là nhìn dữ liệu trước khi xử lý: chuỗi của một trạm trông thế nào, và vài ngày đầu nói được bao nhiêu? Hình lấy hai tuần dữ liệu theo giờ của bốn trạm, đúng các trạm trong hình 3.1 của luận văn: một trạm bận và một trạm thưa ở UrbanEV và ở CHARGED Amsterdam. Chúng được chọn theo quy tắc trong script vẽ hình, không chọn tay: trong các trạm có số liệu gần đầy đủ và không hằng, trạm bận là trạm ở phân vị 90 theo mức trung bình; trạm thưa là trạm ở phân vị 75 trong số các trạm có 40 đến 85 phần trăm giờ bằng không. Trạm bận giao năng lượng gần như mọi giờ; trạm UrbanEV có chu kỳ ngày rõ, trạm Amsterdam sạc khá đều. Trạm thưa nghỉ rất lâu rồi sạc từng đợt ngắn, không đều; vài ngày đầu của trạm như vậy nói rất ít về một ngày điển hình. Hình cũng có dấu vết cách tạo dữ liệu: đoạn phẳng ở UrbanEV phù hợp với việc ước lượng bằng công suất định mức, còn đoạn dốc thẳng và đoạn hằng ở CHARGED phù hợp với việc nhà công bố điền giá trị thiếu. Chỗ đứt là giờ thiếu.}
+\end{frame}
+
+% ---------------------------------------------------------------- 7 Daily profile -> same-city source (2.8, 2.9)
+\shortref{Thesis \S3.1.3, Fig.~3.2, \S3.3, \S4.2; code: replay.py (source\_groups, scope ``city'')}
+\begin{frame}{Cities differ in daily shape and level}
+\centering
+\vspace{-0.3cm}
+\includegraphics[width=0.9\textwidth]{Images/p2-daily-profile.pdf}
+
+\vspace{0.05cm}
+\begin{tikzpicture}[c/.style={ptwobox,text width=3.95cm,minimum height=1.6cm,font=\footnotesize}]
+  \node[c,fill=ResultBlue!60] (a) at (0,0) {\textbf{Observation}\\LOA and MEL peak at other hours; level differs too};
+  \node[c,fill=HeaderBlue!60] (b) at (4.5,0) {\textbf{Decision}\\one source model per city, trained on that city's source stations};
+  \node[c,fill=white] (c) at (9.0,0) {\textbf{Also used}\\profile similarity to the city is one RQ3 feature};
+  \draw[flowarr] (a) -- (b);
+\end{tikzpicture}
+
+\vspace{0.15cm}
+{\footnotesize\color{Accent}\textbf{A design basis, not a tested result:} the thesis reports no comparison of source choices.\par}
+{\scriptsize\color{Ash}CH- = CHARGED city. Each station divided by its own mean. Median station mean before $T_0$ (kWh/h): AMS 6.2, JHB 6.3, LOA 4.7, MEL 16.9, SPO 3.7, SZH 20.2.\par}
+\speak{Câu hỏi thứ hai của EDA: một ngày điển hình có cùng hình dạng ở mọi nơi không? Để trạm lớn không lấn át, mỗi trạm được chia cho trung bình của chính nó, rồi lấy trung bình theo giờ trong ngày. Đường 1 nghĩa là bằng mức trung bình của trạm. Phần lớn các đường khá phẳng; UrbanEV và CHARGED Thâm Quyến sạc nhiều hơn một chút vào ban đêm; Los Angeles và Melbourne có đỉnh rõ ở những giờ khác nhau. Mức nhu cầu cũng khác: trung vị mức trung bình mỗi trạm trước T0 từ 3,7 kWh mỗi giờ ở São Paulo đến 20,2 ở Thâm Quyến. Từ đó là quyết định: mỗi thành phố một model source, chỉ train trên các trạm source của thành phố đó; trong code, mỗi trạm mới bắt đầu từ và được neo vào model của chính thành phố nó. Theo mục 3.3, quan sát này cũng sinh ra một đặc trưng của RQ3: độ giống hình dạng ngày với thành phố. Cần nói chính xác: đây là cơ sở thiết kế, không phải kết quả kiểm định; luận văn không báo cáo phép so sánh nào giữa các cách chọn source, nên không khẳng định source cùng thành phố là tốt nhất.}
+\end{frame}
+
+% ================================================================ B. DATA PROCESSING
+% ---------------------------------------------------------------- 8 Raw -> hourly -> processed (2.10, 2.11)
+\setdeckpart{3 Cleaning}
+\shortref{Thesis \S3.2, Eq.~(3.1); data: UrbanEV charge\_5min/1830.csv, processed hourly.csv}
+\begin{frame}{One hourly value needs 12 valid records}
+\centering
+\vspace{-0.3cm}
+\[
+y_{s,t}=\begin{cases}\sum_{j=1}^{12} x_{s,t,j}, & \text{all 12 five-minute values valid}\\ \text{missing}, & \text{otherwise}\end{cases}
+\qquad{\scriptsize\color{Ash}\begin{array}{l}x_{s,t,j}\text{: $j$-th 5 min of hour $t$}\\y_{s,t}\text{: hourly kWh}\end{array}}
+\]
+\vspace{-0.15cm}
+{\raggedright\small\ptwoEx, raw \texttt{volume} of 30 Nov 2022 (kWh per 5 min)\par}\vspace{0.05cm}
+\begin{tikzpicture}[f/.style={draw=TableRule,line width=.35pt,minimum width=0.7cm,minimum height=0.46cm,inner sep=0pt,font=\scriptsize}]
+  \foreach \r/\lab/\vals/\res in {
+      0/{00:00--00:55}/{105,270,270,300,300,300,300,300,300,285,285,255}/{\textbf{3270}},
+      -0.55/{10:00--10:55}/{0,0,0,0,0,0,0,0,15,15,15,15}/{\textbf{60}}}{
+    \node[anchor=east,font=\small] at (-0.45,\r) {\lab};
+    \foreach \v [count=\j] in \vals \node[f,fill=ResultBlue] at (\j*0.7-0.7,\r) {\v};
+    \draw[flowarr] (8.1,\r) -- (8.7,\r);
+    \node[anchor=west,font=\small] at (8.75,\r) {\res\ kWh};}
+  \node[anchor=east,font=\small] at (-0.45,-1.1) {11:00--11:55};
+  \foreach \j in {1,...,12} \node[f,fill=Accent!12,text=Accent] at (\j*0.7-0.7,-1.1) {--};
+  \draw[flowarr] (8.1,-1.1) -- (8.7,-1.1);
+  \node[anchor=west,font=\small,text=Accent] at (8.75,-1.1) {\textbf{missing}};
+\end{tikzpicture}
+
+\vspace{0.15cm}
+\begin{tikzpicture}
+\node[draw=TableRule,line width=.45pt,fill=ResultBlue!50,align=left,inner sep=4pt,font=\scriptsize\ttfamily,text width=12.4cm] {{\small\rmfamily\bfseries\color{DeepBlue}Processed hourly.csv (selected columns)}\\city\_id,entity\_id,timestamp,energy\_kwh,file\_valid\_mask\\SZH,1830,2022-11-30T10:00:00+08:00,60,1\\SZH,1830,2022-11-30T11:00:00+08:00,,0};
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\footnotesize\color{Ash}CHARGED is already hourly; its release flag marks every value valid.\par}
+\speak{Bước ba bắt đầu từ dữ liệu thô. UrbanEV ghi năm phút một giá trị, còn bài toán là dự báo theo giờ, nên nhóm cộng mười hai giá trị năm phút của mỗi giờ theo phương trình 3.1. Một giờ chỉ được giữ nếu đủ cả mười hai giá trị hợp lệ; nếu cộng khi thiếu vài khoảng năm phút, năng lượng của giờ đó bị thấp đi và model học một con số sai. Ví dụ thật ở trạm 1830, ngày 30 tháng 11: giờ 0 đủ mười hai giá trị, cộng được 3.270 kWh; giờ 10 có tám giá trị 0 và bốn giá trị 15, cộng 60 kWh; giờ 11 cả mười hai dòng trống nên là missing. Kết quả được ghi vào file đã xử lý, mỗi dòng một trạm và một giờ; em chỉ hiện các cột chính: năng lượng kWh và cờ hợp lệ, 1 là hợp lệ, 0 là thiếu. Dòng giờ 10 là 60 kWh cờ 1, dòng giờ 11 để trống cờ 0. CHARGED đã theo giờ, dạng ma trận mỗi cột một site; tính hợp lệ lấy theo cờ của bản phát hành, và mọi giá trị đều có cờ hợp lệ.}
+\end{frame}
+
+% ---------------------------------------------------------------- 9 Missing values + mask (2.12, 2.13)
+\shortref{Thesis \S3.2, \S3.3, Eq.~(3.3); code: replay.py, model.py, evaluate.py; data: processed hourly.csv}
+\begin{frame}{Missing stays missing; a mask marks it}
+\centering
+\begin{tikzpicture}[o/.style={ptwobox,text width=3.75cm,minimum height=1.7cm,font=\footnotesize}]
+  \node[o,fill=Accent!8] at (0,0) {\textbf{fill in}: invents values the model is then \textbf{rewarded} for predicting};
+  \node[o,fill=Accent!8] at (4.35,0) {\textbf{set to zero}: confuses ``no record'' with ``no charging''};
+  \node[o,fill=ResultBlue] at (8.7,0) {\textbf{leave missing (chosen)}: marked by a mask, never filled, never scored};
+\end{tikzpicture}
+
+\vspace{0.3cm}
+\small\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|c|c|c|>{\raggedright\arraybackslash}p{0.3\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{\ptwoEx} & \textbf{$y$ (kWh)} & \textbf{input, unscaled} & \textbf{mask $m$} & \textbf{meaning}\\\hline
+30 Nov 10:00 & 60 & 60 & 1 & energy delivered\\\hline
+24 Nov 09:00 & \textbf{0} & \textbf{0} & \textbf{1} & real zero: 12 records, all 0\\\hline
+30 Nov 11:00 & missing & \textbf{0 (placeholder)} & \textbf{0} & unknown: 12 empty records\\\hline
+\end{evidencetable}
+
+\vspace{0.1cm}
+{\small\key{Same input value, different meaning}: the mask is an input channel, removes missing targets from the loss, and excludes them from scoring.\par}\smallskip
+{\footnotesize\color{Ash}After scaling (slide ``Scaling puts all stations on one level''): $60/1311.6=0.046$, zeros stay 0. Missing hours: UrbanEV kept stations 15.4\%, 1830 12.1\%; CHARGED 0\% (gaps filled before release).\par}
+\speak{Giờ thiếu xử lý thế nào? Có ba cách. Điền bằng nội suy thì tạo ra dữ liệu không có thật, rồi thưởng cho model vì đoán trúng chính dữ liệu đó. Đặt bằng không thì lẫn giữa không có bản ghi và không có xe sạc. Nhóm chọn cách thứ ba theo mục 3.2: để nguyên là thiếu, đánh dấu bằng một mặt nạ m, không điền và không bao giờ chấm. Ba giờ thật của trạm 1830. Giờ 10 ngày 30 tháng 11: 60 kWh, m bằng 1. Giờ 9 ngày 24 tháng 11: mười hai bản ghi đều có và đều bằng 0, nên đây là số không thật, trạm mở nhưng không ai sạc; giá trị đưa vào 0, m bằng 1. Giờ 11 ngày 30 tháng 11: mười hai bản ghi trống, nên là thiếu; model vẫn cần một con số nên nhận 0 làm giá trị thế chỗ, nhưng m bằng 0. Cột giá trị đưa vào là trước khi scale; sau khi scale ở slide về scaling, 60 chia 1.311,6 thành 0,046 còn hai số 0 vẫn là 0. Chỉ m cho biết số không nào là thật. Trong code, m dùng ở ba chỗ: làm kênh đầu vào thứ hai, loại giờ nhãn thiếu khỏi loss, và loại giờ thiếu khỏi việc chấm điểm. Mức độ thiếu: 15,4 phần trăm giờ của các trạm UrbanEV được giữ, trạm 1830 là 12,1 phần trăm; CHARGED là 0 nhưng không phải vì đầy đủ, mà vì chỗ trống đã được điền trước khi phát hành.}
+\end{frame}
+
+% ---------------------------------------------------------------- 10 Exclusion + counts (2.14, 2.16)
+\shortref{Thesis \S3.2, Tables~3.1--3.2; code: data.py (exclusion\_reasons); cohort config}
+\begin{frame}{Kept: UrbanEV 89\%, CHARGED 53\%}
+\centering
+{\footnotesize In order: \textbf{1} no valid hour, \textbf{2} constant, \textbf{3} duplicate, \textbf{4} no evaluation hour, \textbf{5} zero naive error. First reason counts; \key{whole period}.\par}
+
+\vspace{0.15cm}\footnotesize\setlength{\tabcolsep}{4.2pt}\renewcommand{\arraystretch}{1.0}
+\begin{evidencetable}{|l|l|r|c|c|c|c|c|>{\columncolor{ResultBlue}}r|r|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Dataset} & \textbf{City} & \textbf{Before} & \textbf{1} & \textbf{2} & \textbf{3} & \textbf{4} & \textbf{5} & \textbf{Kept} & \textbf{Share}\\\hline
+UrbanEV & SZH & 1,682 & 21 & 50 & 0 & 91 & 25 & \textbf{1,495} & 89\%\\\hline
+CHARGED & AMS & 2,449 & 0 & 1,064 & 248 & 0 & 59 & 1,078 & 44\%\\\hline
+CHARGED & JHB & 47 & 0 & 15 & 0 & 0 & 1 & 31 & 66\%\\\hline
+CHARGED & LOA & 229 & 0 & 8 & 0 & 0 & 6 & 215 & 94\%\\\hline
+CHARGED & MEL & 63 & 0 & 3 & 0 & 0 & 1 & 59 & 94\%\\\hline
+CHARGED & SPO & 47 & 0 & 13 & 0 & 0 & 1 & 33 & 70\%\\\hline
+CHARGED & SZH & 1,445 & 0 & 587 & 0 & 0 & 14 & 844 & 58\%\\\hline
+CHARGED & all & 4,280 & 0 & 1,690 & 248 & 0 & 82 & \textbf{2,260} & 53\%\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+{\footnotesize\raggedright Reasons 4--5 look after $T_0$ (see slide ``Eleven steps from raw files to scores''): scorable hour = it and the hour 24\,h earlier valid; zero naive error leaves the relative error (defined in Part III) undefined. As the thesis states, this is needed for the chosen error measure to be defined.\par}
+\speak{Một số trạm không thể dự báo hoặc chấm điểm có ý nghĩa nên bị loại, theo năm lý do kiểm tra theo thứ tự; mỗi trạm tính vào lý do đầu tiên áp dụng, và mọi phép kiểm tra chạy trên toàn bộ giai đoạn. Một: không có giờ hợp lệ. Hai: chuỗi hằng, kể cả trạm không bao giờ sạc. Ba: chuỗi trùng với trạm khác, em trình bày ngay slide sau về bản trùng. Bốn và năm nhìn vào giai đoạn sau T0 đã định nghĩa ở slide mười một bước. Một giờ chấm được khi chính nó và giờ cùng giờ hôm trước đều hợp lệ; lý do bốn là không có giờ nào như vậy. Lý do năm: seasonal naive theo ngày có sai số bằng không, mà thước đo của luận văn chia cho sai số đó nên không xác định. Theo luận văn, việc nhìn vào giai đoạn đánh giá là cần để thước đo sai số đã chọn được xác định, và áp dụng như nhau cho mọi phương pháp; em sẽ nhắc lại hệ quả của nó ở phần sai lệch chọn mẫu. Bảng theo thành phố: UrbanEV từ 1.682 còn 1.495, giữ 89 phần trăm, nhóm lớn nhất là 91 trạm không có giờ chấm được. CHARGED từ 4.280 còn 2.260, 53 phần trăm; Amsterdam mất nhiều nhất do 1.064 chuỗi hằng và 248 bản trùng, Thâm Quyến mất 587 chuỗi hằng. Em đã chạy lại hàm loại trạm trong code và được đúng các con số đã khóa trong file cohort.}
+\end{frame}
+
+% ---------------------------------------------------------------- 11 Duplicates (2.15)
+\shortref{Thesis \S3.2; code: data.py (exclusion\_reasons), tools/coldstart\_freeze\_cohort.py; data: CHARGED AMS}
+\begin{frame}{A duplicate could leak a test series}
+\centering
+\begin{tikzpicture}
+  \node[ptwobox,fill=ResultBlue!60,text width=3.3cm,minimum height=1.1cm] (x) at (0,1.05) {AMS \textbf{1019}\\{\footnotesize kept; source by hash}};
+  \node[ptwobox,fill=Accent!8,text width=3.3cm,minimum height=1.1cm] (y) at (0,-1.05) {AMS \textbf{551}\\{\footnotesize removed as duplicate}};
+  \node[font=\footnotesize,align=center,text=Ash] at (0,0) {identical in all 4,392 hours};
+  \node[ptwobox,fill=white,text width=5.4cm,font=\footnotesize,align=left] (r) at (6.0,0) {\textbf{Without the check:} one copy could train the source model while the other is a test station; the test series would be seen in training.};
+  \draw[flowarr] (x.east) -- (r.west); \draw[flowarr] (y.east) -- (r.west);
+  \node[ptwobox,fill=HeaderBlue!60,text width=2.2cm,font=\footnotesize] (k) at (11.15,0) {\textbf{keep the first copy only}};
+  \draw[flowarr] (r) -- (k);
+\end{tikzpicture}
+
+\vspace{0.3cm}\footnotesize\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.14\textwidth}|>{\raggedright\arraybackslash}p{0.74\textwidth}|}
+\hline
+\key{Identity} & validity pattern + values of the whole period, hashed (SHA-256)\\\hline
+\key{Order} & stations visited in sorted ID order; the first copy is kept\\\hline
+\key{Found} & \textbf{248} copies in 90 groups of identical series, all in CHARGED Amsterdam; none in UrbanEV\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+{\footnotesize\color{Ash}CHARGED Amsterdam volume.csv, sites 1019/551: 43,949 kWh, 3,346 non-zero hours. Constant series are removed before (reason 2).}
+\speak{Kiểm tra trùng. Vấn đề: nếu hai trạm có chuỗi giống hệt nhau, một bản có thể nằm ở nhóm train model source, bản kia ở nhóm test; khi đó chuỗi test thực chất đã được thấy trong lúc train. Cách làm trong code: định danh của chuỗi gồm mẫu hợp lệ và toàn bộ giá trị trong cả giai đoạn, băm bằng SHA-256; các trạm duyệt theo thứ tự mã, bản gặp đầu tiên được giữ. Ví dụ thật: site 1019 và site 551 ở Amsterdam giống hệt nhau ở cả 4.392 giờ, tổng 43.949 kWh với 3.346 giờ khác không; 1019 là bản đầu nên được giữ; vai của nó do hash quyết định, u bằng 0,16 nên là source; 551 bị loại như bản trùng. Tổng cộng 248 bản trùng trong 90 nhóm, tất cả ở Amsterdam; UrbanEV không có. Chuỗi hằng đã bị loại trước ở lý do hai.}
+\end{frame}
+
+% ================================================================ C. EXPERIMENTAL DATA PREPARATION
+% ---------------------------------------------------------------- 12 Hash (2.17, 2.18)
+\setdeckpart{4 Station split}
+\shortref{Thesis \S3.4, Appendix~B; Hewamalage et al.\ (2023); code: ev\_coldstart/data.py (unit\_hash, assign\_roles)}
+\begin{frame}{Hashing the ID separates dev.\ from test}
+\centering
+{\small\key{Why separate dev.\ and test:} results tuned on the stations where they are measured look better than they are (Hewamalage et al., 2023).\par}
+\vspace{-0.2cm}
+\[
+u=\frac{\text{first 15 hex digits of SHA-256}(\text{salt}\,|\,\text{station ID})}{16^{15}}\in[0,1)
+\]
+\vspace{-0.15cm}
+{\small role:\enspace source if $u<0.6$,\enspace development if $0.6\le u<0.8$,\enspace test if $u\ge0.8$\par}
+\vspace{0.25cm}
+\small\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.05}
+\begin{evidencetable}{|l|l|c|l|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Station ID} & \textbf{first 15 hex digits} & \textbf{$u$} & \textbf{role}\\\hline
+urbanev|SZH|\textbf{1830} & \texttt{cf9767d4fecaa0e} & 0.811 & \textbf{test}\\\hline
+urbanev|SZH|1831 & \texttt{2466aaf78eeb51c} & 0.142 & source\\\hline
+\end{evidencetable}
+
+\vspace{0.15cm}
+{\footnotesize\key{Reproducible}, \key{blind to the series} (no energy value enters $u$), \key{about 60/20/20}. Consecutive IDs can land in different roles. Applied after cleaning, which used full-period data. Roles: Part I.\par}
+\speak{Bước bốn chia trạm. Vai trò source, development và test đã được nêu ở phần một; em chỉ nói cơ sở và cách gán. Cơ sở: nếu chọn thiết lập trên chính các trạm dùng để báo cáo kết quả, kết quả sẽ trông tốt hơn thực tế; Hewamalage và cộng sự 2023 xếp kiểu rò rỉ này vào các lỗi phổ biến khi đánh giá dự báo. Vì thế development và test phải tách nhau. Cách gán: code nối một chuỗi cố định gọi là salt với mã trạm, băm bằng SHA-256, lấy 15 chữ số hex đầu, chia cho 16 mũ 15, được số u từ 0 đến 1 trông như ngẫu nhiên nhưng luôn giống nhau cho cùng một trạm. u dưới 0,6 là source, từ 0,6 đến dưới 0,8 là development, còn lại là test; ngưỡng theo phụ lục B. Tính lại cho trạm 1830: u bằng 0,811, nên là trạm test. Trạm có mã liền kề, 1831, có u bằng 0,142, là source: mã liền kề vẫn rơi vào nhóm khác. Ba tính chất: tái lập được, không nhìn vào giá trị năng lượng nào, tỷ lệ khoảng 60, 20, 20. Nhưng phép gán chạy trên các trạm đã qua làm sạch, mà bước đó dùng dữ liệu cả giai đoạn.}
+\end{frame}
+
+% ---------------------------------------------------------------- 13 Role counts + forced source (2.17, 2.19)
+\shortref{Thesis \S3.4, Table~3.3; numbers 136/103/37: cohort config + forced-list file (configs/coldstart)}
+\begin{frame}{A fixed list moved 37 stations to source}
+\centering
+\vspace{-0.35cm}
+\includegraphics[width=0.74\textwidth]{Images/p2-role-counts.pdf}
+
+\vspace{0.1cm}
+\begin{tikzpicture}[c/.style={ptwobox,text width=4.2cm,minimum height=2.0cm,font=\footnotesize,align=left,anchor=north}]
+  \node[c,fill=HeaderBlue!60] at (0,0) {\textbf{Fixed list}\\136 stations always go to source, so they are not tested again};
+  \node[c,fill=ResultBlue!60] at (4.6,0) {\textbf{Effect}\\103 are kept; 37 would be dev.\ or test by hash: 19 test, 18 dev.};
+  \node[c,fill=white] at (9.2,0) {\textbf{Source share}\\UrbanEV 63.5\%, CHARGED 61.9\%: slightly above 60\%};
+\end{tikzpicture}
+
+\speak{Số trạm mỗi vai theo bảng 3.3, vẽ thành hình: mỗi thanh là tỷ lệ source, development và test của một dataset hoặc thành phố; số bên phải là số trạm. UrbanEV 949, 285 và 261; CHARGED tổng 1.399, 426 và 435; cộng lại 696 trạm test. Phần lớn thanh sát 60, 20, 20; những thành phố nhỏ như Johannesburg hay São Paulo chỉ có vài trạm test. Phép gán bằng hash có một ngoại lệ, theo mục 3.4: một danh sách cố định các trạm luôn được đưa vào nhóm source và không bao giờ dùng để test. Mục đích là các trạm này không bị đem ra kiểm tra lại. Em đối chiếu code với file cohort để đo tác động, và số liệu chính xác hơn câu một dòng: danh sách có 136 trạm; 103 trạm trong số đó nằm trong tập đã làm sạch, 33 trạm đã bị loại ở bước làm sạch. Trong 103 trạm được giữ, 66 trạm vốn đã rơi vào source theo hash, còn 37 trạm là những trạm mà hash sẽ xếp vào development hoặc test: ở UrbanEV 6 development và 9 test, ở CHARGED 12 development và 10 test; 37 là số trạm đổi vai chứ không phải cả danh sách. Hệ quả: 19 trạm test bị chuyển sang source, nên tỷ lệ source là 63,5 phần trăm ở UrbanEV và 61,9 phần trăm ở CHARGED, hơi trên 60.}
+\end{frame}
+
+% ---------------------------------------------------------------- 14 Temporal split (2.20)
+\setdeckpart{5 Temporal split}
+\shortref{Thesis \S3.4, Fig.~3.3, Table~3.1, Appendix~B; code: ev\_coldstart/data.py (DATASETS)}
+\begin{frame}{Source before $T_0$, evaluation after $T_0$}
+\centering
+\vspace{-0.1cm}
+\begin{tikzpicture}[x=1cm]
+  \def\T{6.6}\def\R{11.6}\def\K{5.1}
+  \foreach \y/\n in {0/Source,-0.6/Development,-1.2/Test} \node[anchor=east,font=\small] at (-0.1,\y) {\n};
+  \draw[ptwosrc] (0,-0.2) rectangle (\T,0.2); \node[font=\footnotesize] at (\T/2,0) {\textbf{all} valid history before $T_0$ $\rightarrow$ source model};
+  \draw[ptwoun] (\T,-0.2) rectangle (\R,0.2); \node[font=\footnotesize,text=Ash] at ({(\T+\R)/2},0) {not used};
+  \foreach \y/\t in {-0.6/{daily replay: design choices},-1.2/{daily replay: final scores}}{
+    \draw[ptwoun] (0,\y-0.2) rectangle (\K,\y+0.2); \node[font=\footnotesize,text=Ash] at (\K/2,\y) {hidden};
+    \draw[ptwohist] (\K,\y-0.2) rectangle (\T,\y+0.2); \node[font=\footnotesize] at ({(\K+\T)/2},\y) {$k$ days};
+    \draw[ptwoeval] (\T,\y-0.2) rectangle (\R,\y+0.2); \node[font=\footnotesize] at ({(\T+\R)/2},\y) {\t};}
+  \draw[Accent,line width=1.1pt] (\T,0.35) -- (\T,-1.5);
+  \node[font=\footnotesize,text=Accent,anchor=south] at (\T,0.33) {cut date $T_0$};
+\end{tikzpicture}
+
+\vspace{0.3cm}\small\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|c|c|c|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{$T_0$} & \textbf{days before $T_0$} & \textbf{evaluation days after $T_0$}\\\hline
+UrbanEV & 2022-12-01 & 91 & \textbf{90}\\\hline
+CHARGED & 2023-07-01 & 91 & \textbf{92}\\\hline
+\end{evidencetable}
+
+\vspace{0.25cm}
+{\small\key{Midpoint}: two nearly equal halves, to pretrain and to evaluate (Appendix B).}
+\speak{Bước năm chia theo thời gian tại T0, đã định nghĩa ở slide mười một bước. Theo phụ lục B, điểm giữa cho hai nửa gần bằng nhau: 91 ngày trước T0 để train source, 90 hoặc 92 ngày sau T0 để đánh giá. Ba vai dùng thời gian khác nhau. Trạm source dùng toàn bộ lịch sử hợp lệ trước T0 để train model source; phần sau T0 không dùng. Trạm development và test đóng vai trạm mới: phần lịch sử trước đó bị che, chỉ còn k ngày ngay trước T0, rồi được phát lại từng ngày sau T0. Cần nhấn mạnh: giới hạn k ngày chỉ áp dụng cho development và test, không áp dụng cho source. Vì source chỉ dùng dữ liệu trước T0 còn trạm test chỉ được chấm sau T0, model source không bao giờ thấy giai đoạn được chấm.}
+\end{frame}
+
+% ---------------------------------------------------------------- 15 Cold-start simulation (2.21)
+\setdeckpart{6 Cold-start history}
+\shortref{Thesis \S1.5, \S3.4; data: UrbanEV processed hourly.csv, station 1830}
+\begin{frame}{Hiding all but $k$ days simulates a cold start}
+\centering
+{\small\key{Problem}: no record of when each station opened.\enspace \key{Idea}: hide all but the last $k$ days of a running station; its future is known, so forecasts can be scored.\par}
+\vspace{0.2cm}
+\includegraphics[width=0.9\textwidth]{Images/p2-station1830.pdf}
+
+{\footnotesize\ptwoEx, $k=7$: all before 24 Nov 2022 hidden; red ticks = missing hours (11, 17, 18 h).\par}\smallskip
+{\footnotesize\color{Ash}Simulated, not real openings: scope in Part I, limits on slide ``Results cover the kept stations only''.\par}
+\speak{Bước sáu là lịch sử cold start. Vấn đề: dữ liệu không ghi ngày khai trương của từng trạm, nên không có tập trạm mới thật để chấm điểm. Ý tưởng: lấy một trạm đang hoạt động và che hết, chỉ để lại k ngày cuối trước T0; vì tương lai sau T0 vẫn có, dự báo chấm điểm được. Hình là dữ liệu thật của trạm 1830 với k bằng 7: mọi thứ trước 24 tháng 11 năm 2022 bị che; vùng cam là bảy ngày 24 đến 30 tháng 11; vùng xanh là bảy ngày đầu trong 90 ngày đánh giá. Các vạch đỏ là giờ thiếu, đúng 11, 17 và 18 giờ mỗi ngày. Đây là mô phỏng chứ không phải trạm mới khai trương thật; phạm vi này đã nêu ở phần một, và em nhắc lại trong phần giới hạn.}
+\end{frame}
+
+% ---------------------------------------------------------------- 16 k grid (2.22)
+\shortref{Thesis \S3.4, Appendix~B; Banda et al.\ (2021); Ali et al.\ (2025); Viering \& Loog (2023)}
+\begin{frame}{Seven values of $k$, dense at the start}
+\centering
+\begin{tikzpicture}[x=0.19cm,y=0.8cm]
+  \draw[Accent,line width=1pt] (56,0.35) -- (56,-3.05); \node[font=\footnotesize,text=Accent,anchor=south] at (56,0.35) {$T_0$};
+  \foreach \k/\y in {1/0,2/-0.45,4/-0.9,7/-1.35,14/-1.8,28/-2.25,56/-2.7}{
+    \draw[ptwohist] (56-\k,\y-0.15) rectangle (56,\y+0.15);
+    \node[font=\scriptsize,anchor=west] at (56.6,\y) {$k=\k$};}
+  \node[font=\scriptsize,anchor=east,text=DeepBlue] at (54.5,0) {dense start: transfer can pay off in days (Banda et al.: 24--60\,h)};
+  \node[font=\scriptsize,anchor=east,text=DeepBlue] at (53.5,-0.45) {near log-spaced, as for performance vs.\ data size (Viering \& Loog)};
+  \node[font=\scriptsize,anchor=east,text=DeepBlue] at (48.5,-1.35) {whole weeks from here: each weekday seen equally often};
+  \node[font=\scriptsize,anchor=east,text=DeepBlue] at (41.5,-1.8) {the two-week history of Ali et al.};
+  \draw[Ash,line width=.4pt] (0,-3.2) -- (56,-3.2);
+  \foreach \d in {0,14,28,42,56} \draw[Ash] (\d,-3.12) -- (\d,-3.28);
+  \node[font=\scriptsize,text=Ash,anchor=north] at (0,-3.3) {56 days before $T_0$};
+  \node[font=\scriptsize,text=Ash,anchor=north] at (56,-3.3) {$T_0$};
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\small\key{56 = largest}: the longest doubling of one week that fits in the 91 days before $T_0$.\par}
+\speak{k nhận bảy giá trị: 1, 2, 4, 7, 14, 28, 56 ngày, tất cả kết thúc đúng tại T0; hình chú thích từng lý do ngay cạnh các thanh, theo mục 3.4 và phụ lục B. Dày ở đầu, vì Banda và cộng sự thấy transfer có thể bắt đầu có lợi chỉ sau 24 đến 60 giờ. Có 14 ngày, là lịch sử hai tuần mà Ali và cộng sự đã xét. Gần cách đều trên thang log, như thường làm khi nghiên cứu hiệu năng theo lượng dữ liệu, theo Viering và Loog. Từ 7 trở đi là số tuần tròn, nên mỗi thứ trong tuần xuất hiện số lần bằng nhau. Và 56 là lần nhân đôi một tuần dài nhất còn vừa trong 91 ngày trước T0; 112 ngày thì không vừa. Mỗi trạm development và test được chạy riêng ở từng k, nên cùng một trạm có bảy lần cold start, và so sánh giữa các k là trên cùng các trạm.}
+\end{frame}
+
+% ---------------------------------------------------------------- 17 Reporting units (2.23)
+\setdeckpart{Reporting units}
+\shortref{Thesis \S3.1.1, Table~3.3, \S5.1}
+\begin{frame}{Three reporting units, 696 test stations}
+\centering
+\begin{tikzpicture}[u/.style={ptwobox,text width=3.75cm,minimum height=2.6cm,anchor=north,font=\footnotesize}]
+  \node[u,fill=ResultBlue!60] at (0,0) {\textbf{\normalsize UrbanEV}\\[3pt]Shenzhen\\[3pt]\textbf{\large 261} test stations};
+  \node[u,fill=HeaderBlue!60] at (4.35,0) {\textbf{\normalsize CHARGED pool}\\[3pt]AMS 193, JHB 2, LOA 38,\\MEL 14, SPO 5\\[3pt]\textbf{\large 252} test stations};
+  \node[u,fill=Accent!8] at (8.7,0) {\textbf{\normalsize CHARGED-SZH}\\[3pt]Shenzhen, CHARGED\\[3pt]\textbf{\large 183} test stations};
+\end{tikzpicture}
+
+\vspace{0.35cm}\small\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.26\textwidth}|>{\raggedright\arraybackslash}p{0.59\textwidth}|}
+\hline
+\key{Why pool five cities} & JHB and SPO have only 2 and 5 test stations: too few to report alone\\\hline
+\key{Why SZH separately} & same city as UrbanEV but another period and source, so not extra UrbanEV data; also left out when $\lambda$ is chosen for CHARGED\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+{\footnotesize\color{Ash}Pooling is for reporting only: each city still has its own source model. $261+252+183=696$.}
+\speak{Kết quả được báo cáo theo ba đơn vị. UrbanEV, 261 trạm test ở Thâm Quyến. CHARGED pool gộp năm thành phố Amsterdam, Johannesburg, Los Angeles, Melbourne và São Paulo, tổng 252 trạm test. Và CHARGED Thâm Quyến, 183 trạm, báo cáo riêng. Gộp năm thành phố vì Johannesburg và São Paulo chỉ có 2 và 5 trạm test, quá ít để báo cáo riêng. Tách Thâm Quyến vì cùng thành phố với UrbanEV nhưng khác giai đoạn và khác nguồn, nên không coi là dữ liệu thêm cho UrbanEV; cùng lý do đó nó không được dùng khi chọn lambda cho CHARGED, Quyền sẽ trình bày. Gộp chỉ là khi báo cáo; mỗi thành phố vẫn có model source riêng. Tổng 696 trạm test.}
+\end{frame}
+
+% ================================================================ D. MODEL INPUT PREPARATION
+% ---------------------------------------------------------------- 18 Scaling (2.24, 2.25)
+\setdeckpart{7 Scaling}
+\shortref{Thesis \S3.2, Eq.~(3.2); Ansari et al.\ (2024); code: replay.py (mean\_abs\_scale); data: kept stations}
+\begin{frame}{Scaling puts all stations on one level}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\small\key{Why}\enspace station mean before $T_0$ (kWh/h):\par\smallskip
+\centering\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{evidencetable}{|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{5th} & \textbf{median} & \textbf{95th} & \textbf{ratio}\\\hline
+UrbanEV & 0.50 & 9.1 & 178 & 360$\times$\\\hline
+CHARGED & 1.54 & 7.5 & 138 & 90$\times$\\\hline
+\end{evidencetable}\par
+\raggedright\vspace{0.15cm}
+{\footnotesize Station 1830: 1,559 kWh/h, mean over all hours before $T_0$ (not $c_s$, which uses the $k$ days only); only 26 of 1,495 UrbanEV stations are larger.\par}
+\vspace{0.1cm}
+{\footnotesize\color{Ash}Reasoning: one model serves all stations; unscaled, the errors of the largest stations would weigh most in a shared loss.\par}
+\end{column}
+\begin{column}{0.5\textwidth}
+\small\key{How}\enspace as in Chronos:
+\[
+c_s=\frac{1}{|V_s|}\sum_{t\in V_s}|y_{s,t}|,\qquad \tilde y_{s,t}=\frac{y_{s,t}}{c_s}
+\]
+\vspace{-0.2cm}
+\footnotesize\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.05}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.24\textwidth}|>{\raggedright\arraybackslash}p{0.56\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{station} & \textbf{$V_s$ = valid hours used}\\\hline
+source & valid hours before $T_0$\\\hline
+dev./test & its $k$ days only; then \textbf{fixed}\\\hline
+empty/all 0 & $c_s=1$ (as in Chronos)\\\hline
+forecast & $\times\,c_s$ before scoring\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+
+\vspace{0.25cm}
+\begin{tikzpicture}
+\node[ptwobox,fill=Accent!5,draw=Accent,line width=.6pt,text width=13.0cm,font=\footnotesize] {\textbf{\color{Accent}1830, $k=7$:} $c_s=192{,}810\text{ kWh}/147\text{ valid hours}=\mathbf{1311.6}$ kWh;\enspace 30 Nov 00:00: $3270/1311.6=2.49$;\enspace 21 missing hours: not in $V_s$, fed as 0 with $m=0$};
+\end{tikzpicture}
+\speak{Bước bảy: đưa mỗi trạm về cùng thang đo. Vì sao cần? Em tính trung bình năng lượng mỗi giờ trước T0 của từng trạm được giữ. Ở UrbanEV, trạm phân vị 5 khoảng 0,5 kWh mỗi giờ, trung vị 9,1, phân vị 95 là 178, gấp khoảng 360 lần; CHARGED 1,5, 7,5 và 138, gấp khoảng 90 lần. Trạm 1830 khoảng 1.559 kWh mỗi giờ, là trung bình trên mọi giờ trước T0, không phải hệ số c dưới đây vốn chỉ dùng k ngày, chỉ 26 trên 1.495 trạm UrbanEV lớn hơn, tức nó là một trạm rất lớn. Lập luận, không phải kết quả đo: một model phục vụ mọi trạm; nếu không scale, sai số của vài trạm lớn nhất sẽ chiếm phần lớn loss chung. Cách làm, phương trình 3.2, giống Chronos: c của trạm là trung bình trị tuyệt đối trên các giờ hợp lệ V; giá trị đã scale là y chia c. Trạm source dùng mọi giờ hợp lệ trước T0. Trạm development và test chỉ dùng k ngày của nó, vì đó là thông tin thật sự có lúc ấy, rồi c giữ cố định. Nếu V rỗng hoặc toàn số không thì c bằng 1. Với trạm 1830: tổng 147 giờ hợp lệ là 192.810 kWh, c bằng 1.311,6 kWh; giờ 0 ngày 30 tháng 11 là 3.270 thành 2,49, giờ 10 là 60 thành 0,05; 21 giờ thiếu không vào V, được đưa vào là 0 với mask 0. Dự báo được nhân lại với c trước khi chấm.}
+\end{frame}
+
+% ---------------------------------------------------------------- 19+22 Input: energy history + mask + calendar (2.26, 2.27, 2.28)
+\setdeckpart{8 Features}
+\shortref{Thesis \S3.3, Eq.~(3.3); code: replay.py, data.py}
+\begin{frame}{Input is yesterday's energy plus calendar}
+\centering
+\vspace{-0.3cm}
+{\small $\mathbf{x}_{s,d}=\big[\tilde y_{s,d-1,0:23}\,;\,m_{s,d-1,0:23}\big]\in\mathbb R^{24\times2}$\par}\vspace{-0.1cm}
+{\small $\mathbf{q}_{d}=\big[\,\mathrm{onehot}_{24}(h_0)\,;\,\mathrm{onehot}_{7}(\mathrm{dow}(d))\,;\,\mathrm{hol}(d)\,\big]\in\{0,1\}^{32}$\par}
+\vspace{0.45cm}
+\begin{tikzpicture}[c/.style={draw=TableRule,line width=.35pt,minimum width=0.9cm,minimum height=0.4cm,inner sep=0pt,font=\scriptsize}]
+  \node[anchor=east,font=\footnotesize,align=right] at (-0.5,0.55) {\ptwoEx: $\tilde y$\\30 Nov};
+  \node[anchor=east,font=\footnotesize] at (-0.5,0.11) {$m$};
+  \node[anchor=east,font=\footnotesize] at (-0.5,-0.75) {$\tilde y$};
+  \node[anchor=east,font=\footnotesize] at (-0.5,-1.19) {$m$};
+  \foreach \v [count=\i from 0] in {2.49,2.15,1.78,1.25,1.22,1.32,2.18,1.75,0.53,0.18,0.05,0,1.27,1.36,0.78,0.30,0.15,0,0,0.34,0.53,0.61,0.55,0.58}{
+    \pgfmathtruncatemacro{\row}{\i/12}\pgfmathtruncatemacro{\col}{\i-12*\row}
+    \pgfmathsetmacro{\yy}{0.55-1.25*\row}
+    \ifnum\i=11 \def\miss{1}\else\ifnum\i=17 \def\miss{1}\else\ifnum\i=18 \def\miss{1}\else\def\miss{0}\fi\fi\fi
+    \ifnum\miss=1
+      \node[c,fill=Accent!12,text=Accent] at (\col*0.9,\yy) {\textbf{0}};
+      \node[c,fill=Accent!12,text=Accent] at (\col*0.9,\yy-0.44) {\textbf{0}};
+    \else
+      \node[c,fill=ResultBlue] at (\col*0.9,\yy) {\v};
+      \node[c,fill=HeaderBlue!40] at (\col*0.9,\yy-0.44) {1};
+    \fi
+    \node[font=\scriptsize,text=Ash,anchor=south,inner sep=1pt] at (\col*0.9,\yy+0.22) {\i};}
+\end{tikzpicture}
+
+\vspace{0.1cm}
+\begin{tikzpicture}[c/.style={ptwobox,font=\footnotesize,minimum height=1.35cm,anchor=north}]
+  \node[c,fill=DeepBlue!15,text width=5.0cm] at (0,0) {\textbf{start hour $h_0$}: 24 one-hot\\forecast: $h_0=0$; training windows: any hour};
+  \node[c,fill=Accent!12,text width=3.6cm] at (5.0,0) {\textbf{weekday}: 7 one-hot\\1 Dec 2022: Thursday};
+  \node[c,fill=white,text width=2.6cm] at (8.9,0) {\textbf{holiday}: 1 flag\\1 Dec: 0};
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\footnotesize\key{Window} = 24\,h of input followed by 24\,h of target. Own energy only, one day, same for every $k$. One-hot: \textit{general reasoning, not from the thesis.}\par}
+\speak{Đầu vào của mạng gồm hai phần. Phần thứ nhất là năng lượng lịch sử: để dự báo ngày d, model đọc 24 giá trị đã scale của ngày d trừ 1 cùng 24 giá trị mask, tức ma trận 24 nhân 2, phương trình 3.3. Đây là đầu vào thật để dự báo ngày 1 tháng 12 cho trạm 1830: 24 giờ ngày 30 tháng 11 sau khi chia cho 1.311,6; ba giờ 11, 17, 18 thiếu nên giá trị 0, mask 0, tô đỏ. Một cửa sổ là 24 giờ đầu vào nối với 24 giờ nhãn ngay sau, slide tiếp theo đếm các cửa sổ. Ba lựa chọn thiết kế: chỉ năng lượng của chính trạm, không có thời tiết, giá hay trạm lân cận, theo mục 3.3; chỉ một ngày, vì một ví dụ train cần cả ngày đầu vào lẫn ngày nhãn, nên đầu vào dài hơn sẽ cần thêm ngày trước khi có ví dụ train nào; và 24 giờ như nhau với mọi k, nên một model source phục vụ mọi k từ 2 trở lên, theo phụ lục B. Phần thứ hai là lịch, vector q gồm 32 số. Vì sao cần lịch? Theo mục 3.3, để model học được cuối tuần hay ngày lễ có thể khác ngày làm việc; từ một ngày năng lượng thì model không biết ngày cần dự báo là thứ mấy. q gồm giờ bắt đầu của cửa sổ, 24 giá trị; thứ trong tuần, 7 giá trị; và cờ ngày lễ, lấy từ lịch lễ công khai của quốc gia hoặc vùng của thành phố. Mỗi phần mã hóa one-hot: mỗi giá trị một ô, ô đó bằng 1, còn lại 0. Khi dự báo thật, cửa sổ luôn bắt đầu lúc 0 giờ; với ngày 1 tháng 12 của trạm 1830 đó là giờ 0, thứ Năm, không lễ. Khi train, cửa sổ bắt đầu ở mọi giờ; ví dụ một cửa sổ có nhãn bắt đầu 13 giờ thứ Sáu 25 tháng 11 có giờ 13, thứ Sáu, không lễ; lịch lấy tại giờ đầu tiên của nhãn. Vì sao one-hot thay vì một số nguyên? Luận văn không nêu lý do; đây là lập luận chung: số nguyên coi giờ và thứ là các số có thứ tự, giờ 23 trông rất xa giờ 0; one-hot cho mỗi giá trị một ảnh hưởng riêng. Trong 90 ngày của trạm 1830, lịch đánh dấu lễ 1, 2 tháng 1 và 22 đến 27 tháng 1 năm 2023.}
+\end{frame}
+
+% ---------------------------------------------------------------- 20 Sliding windows (2.30)
+\setdeckpart{9 Windows}
+\shortref{Thesis \S3.4, Eq.~(3.5); code: replay.py (\_train, \_windows), model.py (l1\_per\_station)}
+\begin{frame}{Each hourly start gives one 48\,h window}
+\centering
+\vspace{-0.15cm}
+\begin{tikzpicture}[x=0.07cm]
+  \foreach \d/\lab in {0/24,1/25,2/26,3/27,4/28,5/29,6/30}{
+    \draw[TableRule,line width=.4pt,fill=Accent!12] (\d*24,0) rectangle (\d*24+24,0.45);
+    \node[font=\footnotesize] at (\d*24+12,0.225) {\lab\,Nov};}
+  \node[anchor=east,font=\small] at (-2,0.225) {Station 1830};
+  \foreach \s/\y/\l in {0/-0.35/{position 1: input from 00:00, 24 Nov},1/-0.8/{position 2: input from 01:00}}{
+    \fill[DeepBlue!55] (\s,\y-0.15) rectangle (\s+24,\y+0.15);
+    \fill[Accent!70] (\s+24,\y-0.15) rectangle (\s+48,\y+0.15);
+    \node[font=\footnotesize,anchor=west] at (\s+50,\y) {\l};}
+  \node[font=\small,text=Ash,anchor=west] at (2,-1.25) {$\vdots$\enspace step 1 hour};
+  \fill[DeepBlue!55] (120,-1.85) rectangle (144,-1.55);
+  \fill[Accent!70] (144,-1.85) rectangle (168,-1.55);
+  \node[font=\footnotesize,anchor=east] at (118,-1.7) {position 121: input 29 Nov, target 30 Nov};
+  \fill[DeepBlue!55] (0,-2.2) rectangle (8,-2.4); \node[font=\footnotesize,anchor=west] at (9,-2.3) {input day};
+  \fill[Accent!70] (40,-2.2) rectangle (48,-2.4); \node[font=\footnotesize,anchor=west] at (49,-2.3) {target day};
+\end{tikzpicture}
+
+\vspace{-0.2cm}
+\[
+P(k)=\underbrace{24k}_{\text{hours known}}-\underbrace{48}_{\text{window}}+1=24(k-2)+1\quad(k\ge2),\qquad P(1)=0
+\]
+{\small $P$ = \key{potential window positions} at $T_0$ (called training pairs in Eq.~3.5).\par}
+{\small 1830: all 121 contain a missing hour; \key{none is dropped} (mask handles them).\par}
+\speak{Bước chín: cửa sổ train. Mỗi cửa sổ dài 48 giờ: 24 giờ đầu vào và 24 giờ tiếp theo làm nhãn, trượt mỗi lần một giờ. Em đếm vị trí từ 1. Với trạm 1830 và k bằng 7 có 168 giờ: vị trí 1 có đầu vào bắt đầu lúc 0 giờ ngày 24 tháng 11, vị trí 2 lúc 1 giờ, và vị trí cuối, thứ 121, có đầu vào là ngày 29 và nhãn là ngày 30 tháng 11. Công thức: 24k giờ trừ 48 giờ của một cửa sổ, cộng 1, bằng 24 nhân k trừ 2, cộng 1. Em gọi chính xác P là số vị trí cửa sổ tiềm năng tại T0; phương trình 3.5 gọi là số cặp train. Trong code không vị trí nào bị bỏ vì giờ thiếu: đầu vào thiếu có mask 0, nhãn thiếu không tính vào loss. Với trạm 1830 điều này quyết định: cả 121 vị trí đều chứa giờ thiếu vì ngày nào cũng thiếu 11, 17, 18 giờ; nếu bỏ chúng, trạm này không còn mẫu train nào.}
+\end{frame}
+
+% ---------------------------------------------------------------- 21 Windows per k + target-only (2.31, 2.32)
+\shortref{Thesis \S3.4, \S4.5, Table~4.3, Algorithm~2; code: replay.py, coldstart\_e2e.py (M3 only for $k\ge2$)}
+\begin{frame}{Few windows at small $k$, none at $k=1$}
+\centering
+\footnotesize\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|c|c|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}$k$ (days) & 1 & 2 & 4 & 7 & 14 & 28 & 56\\\hline
+$P(k)$ at $T_0$ & \textbf{0} & 1 & 49 & 121 & 289 & 625 & 1297\\\hline
+after 89 replay days (UrbanEV) & 2113 & 2137 & 2185 & 2257 & 2425 & 2761 & 3433\\\hline
+\end{evidencetable}\par
+{\scriptsize\color{Ash}After $\tau$ days: $24(k+\tau-2)+1$. Each training step draws 128 positions per station, uniformly, with replacement; at $k=2$ the one window is drawn 128 times.\par}
+
+\vspace{0.3cm}\footnotesize\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.32\textwidth}|>{\raggedright\arraybackslash}p{0.24\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{At $k=1$ ($P(1)=0$)} & \textbf{first forecast} & \textbf{first update}\\\hline
+seasonal naive & repeats the known day & needs none\\\hline
+Chronos-2 & reads the 24 known hours & not fine-tuned on the target\\\hline
+trained transferred models & source model, unchanged & day $\tau=1$ (one window)\\\hline
+\rowcolor{Accent!8}\textbf{target-only} & \textbf{no training pair yet: random start} & --\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+{\small\key{Design decision}: no supervised pair exists at the first forecast, so target-only is run only for $k\ge2$ and is not in the $k=1$ comparison.}
+\speak{Số vị trí cửa sổ theo từng k tại T0: k bằng 1 không có vị trí nào; k bằng 2 chỉ đúng một; k bằng 7 là 121 như trạm 1830; k bằng 56 là 1.297. Số này tăng trong lúc replay: sau tau ngày còn 24 nhân k cộng tau trừ 2, cộng 1; ở ngày đánh giá cuối của UrbanEV, tau bằng 89, trạm 1830 có 2.257 vị trí. Mỗi bước train rút 128 vị trí cho mỗi trạm, đều và có hoàn lại; với k bằng 2 tức là cùng một cửa sổ được rút 128 lần. Đây là bài toán cold start dưới dạng con số. Hệ quả cho k bằng 1: trạm chỉ có 24 giờ, không có cửa sổ nào. Seasonal naive vẫn lặp lại ngày đã biết. Chronos-2 đọc 24 giờ đó làm ngữ cảnh và không được fine-tune trên trạm đích trong nghiên cứu này. Các model transfer có train dự báo ngày đầu bằng model source chưa đổi, và trong code lần cập nhật đầu tiên là ngày tau bằng 1, khi có đúng một cửa sổ; model đóng băng thì không bao giờ cập nhật. Còn target-only bắt đầu từ trọng số ngẫu nhiên và ở lần dự báo đầu tiên chưa có cặp huấn luyện có nhãn nào, nên không có gì để học trước dự báo đó. Đây là một quyết định thiết kế chứ không phải việc suy luận là bất khả thi: nhóm không đưa target-only vào thí nghiệm k bằng 1, và code chỉ chạy nó khi k từ 2 trở lên.}
+\end{frame}
+
+% ---------------------------------------------------------------- 23 Full tensors (2.29)
+\shortref{Thesis \S3.3, Eq.~(3.3); \S4.2, Eq.~(4.1); code: replay.py (\_windows, replay\_neural); data: UrbanEV 1830}
+\begin{frame}{Shapes: 24$\times$2 and 32 in, 24 out}
+\centering
+\begin{tikzpicture}[b/.style={ptwobox,font=\footnotesize,inner sep=4pt}]
+  \node[b,fill=ResultBlue,text width=2.9cm,minimum height=1.6cm] (x) at (0,0.85) {$\mathbf x\in\mathbb R^{24\times2}$\\30 Nov: $\tilde y$ and $m$};
+  \node[b,fill=ResultBlue,text width=2.9cm,minimum height=1.0cm] (q) at (0,-0.85) {$\mathbf q\in\{0,1\}^{32}$\\$h_0{=}0$, Thu, hol.\ 0};
+  \node[b,fill=HeaderBlue!70,text width=2.2cm,minimum height=2.6cm] (n) at (3.8,0) {trained network\\(Part III)};
+  \node[b,fill=Accent!10,text width=2.8cm,minimum height=1.4cm] (o) at (7.2,0) {$\hat{\tilde{\mathbf y}}\in\mathbb R^{24}$\\all hours of 1 Dec, scaled};
+  \node[b,fill=white,text width=2.8cm,minimum height=1.4cm] (k) at (10.6,0) {$\hat y_h=\max(0,\,c_s\hat{\tilde y}_h)$\\in kWh};
+  \draw[flowarr] (x) -- (n); \draw[flowarr] (q) -- (n); \draw[flowarr] (n) -- (o); \draw[flowarr] (o) -- (k);
+\end{tikzpicture}
+
+\vspace{0.35cm}\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.12}
+\begin{evidencetable}{|l|l|l|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Tensor} & \textbf{forecast (1 station, 1 day)} & \textbf{one training step (128 windows)}\\\hline
+energy + mask & $24\times2$ & $128\times24\times2$\\\hline
+calendar & $32$ & $128\times32$\\\hline
+target & -- (revealed after the forecast) & $128\times24$ + mask $128\times24$\\\hline
+output & $24$ & $128\times24$\\\hline
+\end{evidencetable}
+
+\speak{Ghép lại thành tensor hoàn chỉnh, đúng như code. Khi dự báo một trạm cho một ngày: x là ma trận 24 nhân 2, năng lượng đã scale và mask của ngày hôm trước; q là vector 32 số. Với trạm 1830, x là ngày 30 tháng 11, q là giờ 0, thứ Năm, không lễ. Mạng, Đức Hùng trình bày ở phần ba, trả ra 24 số đã scale cho cả ngày 1 tháng 12 cùng lúc; nhân lại với c bằng 1.311,6 và cắt ở 0 để ra kWh, vì năng lượng không âm. Khi train, mỗi bước rút 128 cửa sổ cho mỗi trạm (bảng 4.3), và cả 24 giờ được xuất ra cùng lúc, nên đầu vào là 128 nhân 24 nhân 2, lịch 128 nhân 32, nhãn 128 nhân 24 kèm mask của nhãn. Lúc dự báo thì không có nhãn: giá trị thật chỉ được mở ra sau khi dự báo đã đưa ra.}
+\end{frame}
+
+% ================================================================ E. EXPERIMENTAL PROTOCOL
+% ---------------------------------------------------------------- 24 Daily replay + three numbers (2.33, 2.34)
+\setdeckpart{10 Daily replay}
+\shortref{Thesis \S2.1, \S3.4, \S4.5, Algorithm~2; code: replay.py; Dawid (1984); Gama et al.\ (2013)}
+\begin{frame}{Replay: forecast first, then reveal}
+\centering
+\vspace{-0.15cm}
+\begin{tikzpicture}[x=0.9cm]
+  \foreach \i/\l in {0/{24--29 Nov},1/30 Nov,2/1 Dec,3/2 Dec,4/3 Dec}{
+    \node[font=\scriptsize,text=Ash,anchor=south] at (\i*2.6+1.3,1.2) {\l};}
+  \node[anchor=east,font=\small] at (-0.1,0.9) {day $\tau=0$};
+  \draw[ptwohist] (0,0.68) rectangle (5.2,1.12); \node[font=\footnotesize] at (2.6,0.9) {known: $k=7$ days};
+  \draw[ptwoeval,fill=Accent!70] (5.2,0.68) rectangle (7.8,1.12); \node[font=\footnotesize,text=white] at (6.5,0.9) {forecast};
+  \draw[ptwoun] (7.8,0.68) rectangle (13.0,1.12); \node[font=\footnotesize,text=Ash] at (10.4,0.9) {unknown};
+  \node[anchor=east,font=\small,align=right] at (-0.1,0.2) {day $\tau=1$};
+  \draw[ptwohist] (0,-0.02) rectangle (5.2,0.42); \draw[ptwoeval,fill=HeaderBlue] (5.2,-0.02) rectangle (7.8,0.42);
+  \node[font=\footnotesize] at (2.6,0.2) {known: $k=7$ days}; \node[font=\scriptsize] at (6.5,0.2) {1 Dec revealed};
+  \draw[ptwoeval,fill=Accent!70] (7.8,-0.02) rectangle (10.4,0.42); \node[font=\footnotesize,text=white] at (9.1,0.2) {forecast};
+  \draw[ptwoun] (10.4,-0.02) rectangle (13.0,0.42); \node[font=\footnotesize,text=Ash] at (11.7,0.2) {unknown};
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\small each day: \key{trained methods update} on the known days $\rightarrow$ \key{every method forecasts} the next 24\,h $\rightarrow$ \key{reveal and score} $\rightarrow$ the day joins the data\par}
+
+\vspace{0.2cm}\footnotesize\renewcommand{\arraystretch}{1.02}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.33\textwidth}|>{\raggedright\arraybackslash}p{0.42\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Number} & \textbf{What it is} & \textbf{Purpose}\\\hline
+$k$ days & history of a new station at $T_0$ & the cold-start level we vary (1--56)\\\hline
+24 hours & input of the \textbf{trained networks} & what one forecast reads; same for all $k$\\\hline
+90 / 92 days & replay days after $T_0$ & how long every method is scored\\\hline
+\end{evidencetable}
+
+\vspace{0.15cm}
+{\footnotesize\key{Not 24\,h for every method:} Chronos-2 reads a \key{growing} raw context, from the first of the $k$ days to the previous day (1830: 7 $\rightarrow$ 96 days), within its maximum context length, no calendar; seasonal naive uses the value 24\,h or 7 days earlier.\par}
+\speak{Bước mười: phát lại từng ngày. Vấn đề: đánh giá phải giống cách một hệ thống thật vận hành, không để dự báo nhìn thấy tương lai. Ý tưởng là đánh giá prequential, theo Dawid 1984 và Gama 2013, luận văn nêu ở mục 2.1: mỗi dự báo đưa ra trước khi biết kết quả, rồi mới chấm, và chỉ sau đó kết quả mới thành dữ liệu train. Theo thuật toán 2, với trạm 1830: ngày tau bằng 0 đã biết bảy ngày; các phương pháp có train cập nhật trên đó; mọi phương pháp dự báo 24 giờ của ngày 1 tháng 12; rồi giá trị thật mới được mở ra để chấm. Từ ngày 2 tháng 12, ngày 1 tháng 12 mới là dữ liệu train, nên tau bằng 1 biết 8 ngày. Trong code, ở ngày tau model chỉ dùng k cộng tau nhân 24 giờ đầu của chuỗi. Ba con số dễ nhầm: k là số ngày lịch sử tại T0, yếu tố thí nghiệm nhóm thay đổi; 24 giờ là đầu vào của các mạng có train, như nhau với mọi k; 90 hay 92 ngày là số ngày replay, tức khoảng thời gian mọi phương pháp được chấm. Con số 24 giờ không đúng cho mọi phương pháp: theo mục 4.5 và code, Chronos-2 nhận ngữ cảnh tăng dần, toàn bộ giá trị thô từ đầu k ngày đến hết ngày hôm trước, trong giới hạn ngữ cảnh tối đa, không có lịch; với 1830 ngữ cảnh tăng từ 7 lên 96 ngày. Seasonal naive dùng giá trị 24 giờ hoặc 7 ngày trước.}
+\end{frame}
+
+% ---------------------------------------------------------------- 25 Scoring mask (2.35)
+\setdeckpart{11 Scoring}
+\shortref{Thesis \S3.4; code: evaluate.py (scoring\_mask); data: UrbanEV 1830, all test stations}
+\begin{frame}{Only hours with valid pairs are scored}
+\centering
+\vspace{-0.15cm}
+{\small Scored only if \key{the actual value} and \key{the value 24\,h earlier} are both valid\enspace(\textcolor{Accent}{\textbf{?}} = missing).}
+
+\vspace{0.2cm}
+\begin{tikzpicture}[h/.style={draw=TableRule,line width=.35pt,minimum width=0.5cm,minimum height=0.48cm,inner sep=0pt,font=\scriptsize}]
+  \node[anchor=east,font=\small] at (-0.35,1.0) {hour};
+  \node[anchor=east,font=\small] at (-0.35,0.5) {30 Nov};
+  \node[anchor=east,font=\small] at (-0.35,0) {1 Dec};
+  \node[anchor=east,font=\small] at (-0.35,-0.5) {scored?};
+  \foreach \hh in {0,...,23}{
+    \node[font=\scriptsize,text=Ash] at (\hh*0.5,1.0) {\hh};
+    \ifnum\hh=11 \def\m{1}\else\ifnum\hh=17 \def\m{1}\else\ifnum\hh=18 \def\m{1}\else\def\m{0}\fi\fi\fi
+    \ifnum\m=1
+      \node[h,fill=Accent!12,text=Accent] at (\hh*0.5,0.5) {\textbf{?}};
+      \node[font=\small,text=Accent] at (\hh*0.5,-0.5) {\faTimes};
+    \else
+      \node[h,fill=ResultBlue] at (\hh*0.5,0.5) {\faCheck};
+      \node[font=\small,text=DeepBlue] at (\hh*0.5,-0.5) {\faCheck};
+    \fi
+    \ifnum\hh=17 \node[h,fill=ResultBlue] at (\hh*0.5,0) {\textbf{0}};\else\node[h,fill=ResultBlue] at (\hh*0.5,0) {\faCheck};\fi}
+\end{tikzpicture}
+
+\vspace{0.1cm}\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{6pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.6\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Scored cells} & \textbf{Value}\\\hline
+1830, 1 Dec & \textbf{21 of 24}\\\hline
+1830, 1 Dec 17:00: real zero, but 30 Nov 17:00 missing & \textbf{not scored}\\\hline
+1830, all 90 days & 1,899 of 2,160\\\hline
+all test stations: UrbanEV / CHARGED & 82.5\% / 100\%\\\hline
+\end{evidencetable}
+
+\vspace{0.1cm}
+{\footnotesize\key{Same cells for every method and every $k$}: the mask uses only values from the day before $T_0$ on.\par}
+\speak{Bước cuối: chấm giờ nào. Một giờ chỉ được chấm khi giá trị thật hợp lệ và giá trị cùng giờ 24 giờ trước cũng hợp lệ. Điều kiện thứ hai bảo đảm dự báo seasonal naive theo ngày, mốc tham chiếu của thước đo sai số tương đối, luôn tồn tại ở mọi ô được chấm. Ở trạm 1830: ngày 1 tháng 12 cả 24 giá trị thật đều hợp lệ, nhưng giờ 11, 17, 18 ngày 30 tháng 11 bị thiếu, nên chỉ 21 giờ được chấm. Giờ 17 ngày 1 tháng 12 là một số không thật nhưng vẫn không được chấm vì giá trị 24 giờ trước bị thiếu: số không thật chỉ được chấm khi mặt nạ chấm điểm cho phép. Cả 90 ngày, trạm này có 1.899 trên 2.160 giờ được chấm. Trên toàn bộ trạm test, UrbanEV được chấm 82,5 phần trăm số giờ, CHARGED 100 phần trăm vì không có giờ thiếu. Trong code, mặt nạ chỉ tính một lần cho mỗi dataset và chỉ dùng giá trị từ ngày trước T0 trở đi, ngày đó luôn nằm trong k ngày; nên mọi phương pháp và mọi k được chấm trên cùng các ô.}
+\end{frame}
+
+% ---------------------------------------------------------------- 26 Worked forecast (2.36)
+\setdeckpart{Worked example}
+\shortref{Thesis Eqs.~(4.8), (5.1); code: replay.py (replay\_naive), evaluate.py (station\_mae); data: UrbanEV 1830}
+\begin{frame}{Station 1830: one forecast, scored}
+\centering
+\vspace{-0.3cm}
+\includegraphics[width=0.76\textwidth]{Images/p2-forecast1830.pdf}
+
+\vspace{0.05cm}\footnotesize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.08}
+\begin{evidencetable}{|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{1830, $k=7$} & \textbf{hour 0 ($|$err.$|$)} & \textbf{hour 12} & \textbf{$\sum|$err.$|$, 21 h} & \textbf{MAE 1 Dec}\\\hline
+actual 1 Dec (kWh) & 3510 & 2190 & -- & --\\\hline
+daily naive & 3270 (240) & 1665 (525) & 6,495 & \textbf{309.3}\\\hline
+weekly naive & 2730 (780) & 1875 (315) & 5,745 & \textbf{273.6}\\\hline
+\end{evidencetable}
+
+\vspace{0.12cm}
+{\footnotesize Over 90 days (1,899 cells): daily 340.9, weekly 417.8 kWh. All other methods: the same 21 cells.\par}
+\speak{Giờ là một lượt dự báo và chấm điểm hoàn chỉnh từ dữ liệu thật. Em dùng hai phương pháp không cần train nên con số tính lại được trực tiếp từ dữ liệu: seasonal naive theo ngày lấy nguyên ngày 30 tháng 11, theo tuần lấy ngày 24 tháng 11, vẫn nằm trong bảy ngày lịch sử. Cột là giá trị thật ngày 1 tháng 12, hai đường là hai dự báo; vùng tô là ba giờ không được chấm. Mở giá trị thật và chấm. Giờ 0: thật 3.510, naive theo ngày dự báo 3.270, sai 240; theo tuần 2.730, sai 780. Giờ 12: sai 525 và 315. Cộng sai số tuyệt đối trên 21 giờ được chấm: 6.495 kWh cho naive theo ngày, chia 21 được MAE 309,3; naive theo tuần 5.745, MAE 273,6. Ngày này naive theo tuần tốt hơn, nhưng trên cả 90 ngày, 1.899 ô, MAE của trạm là 340,9 cho naive theo ngày và 417,8 cho theo tuần, tức ngược lại: một ngày không đủ để kết luận. Các mạng đã train và Chronos-2 dự báo cùng ngày này từ thông tin của chính chúng và được chấm trên đúng 21 ô đó; sai số tương đối và cách so sánh do Đức Hùng trình bày.}
+\end{frame}
+
+% ---------------------------------------------------------------- 27 Leakage (2.37)
+\setdeckpart{Validity}
+\shortref{Thesis \S3.2, \S3.4, \S4.1, \S5.1; code: replay.py, coldstart\_e2e.py; configs/coldstart/locks/}
+\begin{frame}{Leakage is controlled at six points}
+\centering\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.42\textwidth}|>{\raggedright\arraybackslash}p{0.21\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Possible leak} & \textbf{Control} & \textbf{Where}\\\hline
+test series seen in training & duplicates kept once; one fixed role per station & data.py, cohort\\\hline
+future in the source model & source trained on data before $T_0$ only & e2e source\_inputs\\\hline
+future in the scale & $c_s$ from the $k$ days only, then fixed & e2e k\_inputs\\\hline
+forecast sees its own day & train on $(k+\tau)\times24$ hours, then forecast day $\tau$ & replay.py\\\hline
+choices tuned on test stations & all decisions on development; configuration locked before Final & locks/ (configs)\\\hline
+mixing times or groups & no random-fold cross-validation & thesis \S3.4\\\hline
+\end{evidencetable}
+
+\vspace{0.3cm}
+\begin{tikzpicture}
+\node[draw=Accent!60,fill=Accent!8,line width=.45pt,text width=13.0cm,align=left,inner sep=5pt,font=\footnotesize] {\textbf{Claim:} future information is controlled during training and replay. \textbf{Not claimed:} that every leakage risk is removed; the station set was chosen with full-period data (slide ``Results cover the kept stations only'').};
+\end{tikzpicture}
+\speak{Ba slide tiếp theo tách ba khái niệm: rò rỉ, công bằng, và sai lệch chọn mẫu cùng giới hạn dữ liệu. Rò rỉ là khi thông tin mà lúc dự báo thật không thể có, như tương lai hay dữ liệu test, lọt vào train hoặc vào quyết định. Bảng đi qua từng đường rò và cách chặn, kèm chỗ trong code. Chuỗi test lọt vào train: chuỗi trùng chỉ giữ một bản, mỗi trạm đúng một vai. Tương lai lọt vào model source: source chỉ train trên dữ liệu trước T0. Tương lai lọt vào hệ số scale: c chỉ tính từ k ngày rồi cố định. Dự báo nhìn thấy ngày của chính nó: ở ngày tau chỉ train trên k cộng tau ngày rồi mới dự báo. Thiết lập chọn trên trạm test: mọi quyết định trên development, cấu hình khóa trước khi chạy final. Trộn thời gian hoặc nhóm: không dùng cross-validation fold ngẫu nhiên. Kết luận chính xác: thông tin tương lai được kiểm soát trong train và replay; nhóm không khẳng định mọi rủi ro rò rỉ đã bị loại bỏ, vì tập trạm được chọn bằng dữ liệu cả giai đoạn.}
+\end{frame}
+
+% ---------------------------------------------------------------- 28 Fairness (2.38)
+\shortref{Thesis \S3.4, \S4.1, \S4.5, \S4.6, Table~4.3; code: evaluate.py, replay.py; configs/coldstart (tuned settings)}
+\begin{frame}{Fair means comparable, not identical}
+\centering
+\begin{tikzpicture}[c/.style={draw=TableRule,line width=.45pt,inner sep=5pt,font=\footnotesize,anchor=north,execute at begin node={\begin{minipage}[t][3.75cm][t]{6.0cm}\raggedright},execute at end node={\end{minipage}}},
+                    h/.style={font=\small\bfseries,text=DeepBlue,anchor=south}]
+  \node[h] at (0,0.05) {\strut Held equal for every method};
+  \node[c,fill=ResultBlue!60] at (0,0) {
+    \textbullet\ same target-history availability: the $k$ days at $T_0$, then the same revealed days\\[3pt]
+    \textbullet\ same forecast horizon (next 24\,h)\\[3pt]
+    \textbullet\ same scored cells, for every $k$\\[3pt]
+    \textbullet\ trained methods: same tuning budget on development (15 trials, 50 stations); target-only tuned \emph{separately}};
+  \node[h] at (6.65,0.05) {\strut Different by design, stated};
+  \node[c,fill=Accent!8] at (6.65,0) {
+    \textbullet\ transfer uses source stations before $T_0$\\[3pt]
+    \textbullet\ CHARGED: target-only hidden size 64, transferred 128; UrbanEV (DLinear): hidden size unused, learning rate and steps differ\\[3pt]
+    \textbullet\ Chronos-2: pretraining, longer growing context, no calendar\\[3pt]
+    \textbullet\ neural models use the calendar; seasonal naive does not learn};
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\small\key{Comparable evaluation}: same target-history availability, horizon and scored cells; method-specific information and training differences are reported explicitly.}
+\speak{Công bằng thực nghiệm là câu hỏi khác: các phương pháp có được so trong cùng điều kiện không. Giữ như nhau cho mọi phương pháp: cùng khả năng tiếp cận lịch sử của trạm đích, tức k ngày tại T0 rồi cùng các ngày được mở sau đó; cùng tầm dự báo 24 giờ tiếp theo; cùng tập ô được chấm cho mọi k; các phương pháp có train nhận cùng ngân sách tuning trên development, 15 lần thử trên 50 trạm, và target-only được tune riêng, không bị ép dùng thiết lập chọn cho transfer. Khác nhau có chủ đích và được nêu rõ: các phương pháp transfer dùng thêm dữ liệu trạm source trước T0, đó chính là điều đang được kiểm tra; ở CHARGED target-only có hidden size 64 còn transfer 128, (ở UrbanEV backbone là DLinear nên hidden size không được dùng, chỉ khác learning rate và số bước), nên so sánh hai cái là so hai quy trình, không phải hai bộ trọng số ban đầu trên cùng một mạng; Chronos-2 có pretraining, đọc ngữ cảnh dài hơn và tăng dần, không có lịch; các model nơ-ron dùng lịch, còn seasonal naive không học gì. Vì vậy công bằng ở đây nghĩa là đánh giá so sánh được với nhau: cùng khả năng tiếp cận lịch sử, cùng tầm dự báo và cùng ô được chấm, còn khác biệt về thông tin và cách huấn luyện của từng phương pháp thì được nêu rõ, chứ không phải các model giống hệt nhau.}
+\end{frame}
+
+% ---------------------------------------------------------------- 29 Selection bias, data quality (2.39)
+\shortref{Thesis \S1.5, \S3.1.1, \S3.2, \S3.4, \S5.5, \S6.2; list counts: cohort config, forced-list file}
+\begin{frame}{Results cover the kept stations only}
+\centering
+\begin{tikzpicture}[l/.style={ptwobox,text width=6.1cm,minimum height=1.55cm,align=left,font=\footnotesize,anchor=north}]
+  \node[font=\small\bfseries,text=DeepBlue,anchor=south] at (0,0.05) {\strut Which stations the results cover};
+  \node[l,fill=Accent!6] at (0,0) {\textbf{Exclusion used full-period data}\\reasons 4--5 look at the evaluation period; zero-naive-error stations (25 + 82) are outside the results};
+  \node[l,fill=Accent!6] at (0,-1.75) {\textbf{Fixed list keeps stations out of test}\\136 listed, 37 changed role (19 test, 18 dev.); so they are not tested again};
+  \node[l,fill=Accent!6] at (0,-3.5) {\textbf{Cold start is simulated}\\last $k$ days of running stations, not real openings};
+  \node[font=\small\bfseries,text=DeepBlue,anchor=south] at (6.65,0.05) {\strut What the values are};
+  \node[l,fill=Accent!6] at (6.65,0) {\textbf{UrbanEV energy is estimated}\\duration $\times$ rated power (1830: exactly 180\,kW per busy pile-hour)};
+  \node[l,fill=Accent!6] at (6.65,-1.75) {\textbf{About 11.7\% of CHARGED is filled}\\yet flagged valid: used as inputs and targets, and scored; cannot be undone};
+  \node[l,fill=ResultBlue!50] at (6.65,-3.5) {\textbf{What the thesis claims}\\results hold for the kept stations of these two releases, as processed};
+\end{tikzpicture}
+\speak{Phần còn lại là những rủi ro không bị loại bỏ, chia hai nhóm. Nhóm một là sai lệch chọn mẫu, tức kết quả áp dụng cho tập trạm nào. Bước loại trạm dùng dữ liệu cả giai đoạn, và lý do bốn, năm nhìn vào giai đoạn đánh giá; các trạm có sai số naive bằng không, 25 ở UrbanEV và 82 ở CHARGED, nằm ngoài kết quả, nên tập trạm hẹp lại một chút, như mục 5.5 nêu. Một danh sách cố định 136 trạm luôn được đưa vào source để các trạm này không bị kiểm tra lại; trong đó 37 trạm thật sự đổi vai, 19 test và 18 development, nên tập test nhỏ đi chút ít. Và cold start là mô phỏng trên trạm đang chạy: thí nghiệm không thấy được nhu cầu ngay sau khi một trạm thật khai trương. Nhóm hai là chất lượng giá trị. Năng lượng UrbanEV là ước lượng bằng thời gian sạc nhân công suất định mức; ở trạm 1830 đúng 180 kW cho mỗi giờ trụ bận. Ở CHARGED, khoảng 11,7 phần trăm giá trị do nhà công bố điền nhưng có cờ hợp lệ: chúng vẫn làm đầu vào, làm nhãn và được chấm, và không thể hoàn tác từ bản phát hành. Vì vậy luận văn chỉ khẳng định kết quả cho các trạm được giữ của hai bản phát hành này, sau khi xử lý như trên; không khẳng định mọi sai lệch đã được loại bỏ.}
+\end{frame}
+
+% ---------------------------------------------------------------- 30 Summary: station 1830 chain (2.36, 2.40)
+\setdeckpart{Summary}
+\shortref{Thesis Ch.~3, Tables~3.1--3.3; data: UrbanEV 1830 (raw and hourly), cohort config}
+\begin{frame}{Station 1830 through the whole pipeline}
+\centering
+\begin{tikzpicture}[s/.style={ptwobox,font=\footnotesize,text width=3.75cm,minimum height=1.72cm,align=left,anchor=north}]
+  \node[s,fill=ResultBlue!60] (a) at (0,0) {\textbf{1 Dataset}\\300 kWh $=1.667$\,h $\times$ 180\,kW (estimated)};
+  \node[s,fill=ResultBlue!60] (b) at (4.35,0) {\textbf{2--3 EDA, cleaning}\\30 Nov 00:00: 3,270 kWh; 11:00 missing; passes 5 checks};
+  \node[s,fill=HeaderBlue!60] (c) at (8.7,0) {\textbf{4 Station split}\\$u=0.811\ge0.8$ $\rightarrow$ \textbf{test}};
+  \node[s,fill=HeaderBlue!60] (d) at (8.7,-1.92) {\textbf{5--6 $T_0$, $k=7$}\\24--30 Nov: 147 valid, 21 missing, 3 zeros};
+  \node[s,fill=white] (e) at (4.35,-1.92) {\textbf{7 Scaling}\\$c_s=192{,}810/147=1311.6$ kWh, fixed};
+  \node[s,fill=white] (f) at (0,-1.92) {\textbf{8 Features}\\$\mathbf x$: 30 Nov, $24\times2$; $\mathbf q$: 00:00, Thu, hol.\ 0};
+  \node[s,fill=white] (g) at (0,-3.84) {\textbf{9 Windows}\\$P(7)=121$, none dropped};
+  \node[s,fill=Accent!10] (h) at (4.35,-3.84) {\textbf{10 Daily replay}\\forecast 1 Dec, then reveal; 90 days};
+  \node[s,fill=Accent!10] (i) at (8.7,-3.84) {\textbf{11 Scoring}\\21 of 24 hours on 1 Dec; daily naive MAE 309.3};
+  \draw[flowarr] (a) -- (b); \draw[flowarr] (b) -- (c); \draw[flowarr] (c) -- (d); \draw[flowarr] (d) -- (e); \draw[flowarr] (e) -- (f);
+  \draw[flowarr] (f) -- (g); \draw[flowarr] (g) -- (h); \draw[flowarr] (h) -- (i);
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\small\key{To Part III:} inputs that use only what was known at the time; one scoring rule for all.}
+\speak{Tóm tắt toàn bộ đường đi của dữ liệu bằng chính trạm 1830; mọi con số em tính lại từ file dữ liệu theo đúng các hàm trong code. Dataset: file gốc charge\_5min/1830.csv, năng lượng ước lượng, 300 kWh bằng 1,667 giờ nhân 180 kW. EDA và làm sạch: gộp theo giờ, giờ 0 ngày 30 tháng 11 là 3.270 kWh, giờ 11 là missing; trạm qua cả năm phép kiểm tra. Chia trạm: u bằng 0,811 nên là trạm test. T0 là 1 tháng 12 năm 2022, k bằng 7: còn 147 giờ hợp lệ, 21 giờ thiếu, 3 số không thật. Scale: c bằng 1.311,6 kWh, cố định. Đầu vào: ngày 30 tháng 11 dạng 24 nhân 2, lịch giờ 0, thứ Năm, không lễ. Cửa sổ: 121 vị trí, không bỏ vị trí nào. Replay: dự báo ngày 1 tháng 12 rồi mới mở giá trị thật, lặp 90 ngày. Chấm: 21 trên 24 giờ ngày 1 tháng 12, naive theo ngày có MAE 309,3. Phần ba nhận từ đây: với mỗi trạm và mỗi k, đầu vào chỉ dùng thông tin có tại thời điểm dự báo, và một quy tắc chấm chung cho mọi phương pháp. Mời Đức Hùng trình bày các model và RQ1.}
+\end{frame}
+
+\hyphenpenalty=50 \exhyphenpenalty=50

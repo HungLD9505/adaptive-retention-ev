@@ -1,0 +1,57 @@
+% AIP491 G10 defense deck. Build with XeLaTeX (latexmk -xelatex main.tex).
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{preamble}
+
+\begin{document}
+
+% ---------------------------------------------------------------- 1. Cover
+\setdeckpart{Problem}
+\shortref{}
+\begin{frame}[plain]
+\centering
+\includegraphics[width=1.70cm]{Images/fpt-logo.png}\par
+\vspace{0.12cm}
+{\small\color{DeepBlue}AIP491 Group 10\enspace\textperiodcentered\enspace Capstone Defense}\par
+\vspace{0.15cm}
+{\fontsize{15.5}{18.5}\selectfont\bfseries
+Adaptive Transfer Learning for Cold-Start\\
+Electric Vehicle Charging Demand Forecasting\par}
+\vspace{0.41cm}
+\includegraphics[width=11.25cm,viewport=0 77 2172 611,clip]{Images/transfer-sites.png}\par
+\vspace{0.51cm}
+{\small Nguyen Huu Duc \enspace\textperiodcentered\enspace Tran Manh Hung
+\enspace\textperiodcentered\enspace Luong Duc Hung \enspace\textperiodcentered\enspace Nguyen Manh Quyen\par
+\vspace{0.10cm}\color{Ash}Supervisor\enspace MSc. Do Thai Giang\par}
+\speak{Nguyen Huu Duc. A new charging station has only a few days of records. We ask whether it should borrow a model trained on older stations in the same city, and how closely that model should be held to what it learned there.}
+\end{frame}
+
+\input{parts/part1-duc}
+
+\speakerdivider{Part II}{Data and experimental protocol}{Tran Manh Hung}{Which data may be used, at what time, and how is every method scored?}
+\input{parts/part2-manh-hung}
+
+\speakerdivider{Part III}{Models, transfer and RQ1}{Luong Duc Hung}{How does the model learn, what exactly is transferred, and does transfer help?}
+\input{parts/part3-duc-hung}
+
+\speakerdivider{Part IV}{Retention, adaptation, RQ2 and RQ3}{Nguyen Manh Quyen}{How close should the model stay to its source, and which stations gain?}
+\input{parts/part4-quyen}
+
+% ---------------------------------------------------------------- Thank you / Q&A
+\setdeckpart{Q\&A}
+\shortref{}
+\begin{frame}[plain]
+\centering
+\vspace{0.6cm}
+\includegraphics[width=1.7cm]{Images/fpt-logo.png}\par
+\vspace{0.6cm}
+{\fontsize{24}{28}\selectfont\bfseries\color{DeepBlue}Thank you\par}
+\vspace{0.3cm}
+{\Large Questions \& Answers\par}
+\vspace{0.6cm}
+{\small Nguyen Huu Duc \enspace\textperiodcentered\enspace Tran Manh Hung
+\enspace\textperiodcentered\enspace Luong Duc Hung \enspace\textperiodcentered\enspace Nguyen Manh Quyen\par
+\vspace{0.1cm}\color{Ash}Supervisor\enspace MSc. Do Thai Giang\par}
+\speak{Cảm ơn hội đồng đã lắng nghe. Nhóm sẵn sàng trả lời câu hỏi.}
+\end{frame}
+
+\end{document}

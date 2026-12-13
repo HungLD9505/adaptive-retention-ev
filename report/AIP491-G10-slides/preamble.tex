@@ -1,0 +1,118 @@
+% Style of the AIP491 G10 defense deck (XeLaTeX).
+\usefonttheme{serif}
+\usefonttheme{professionalfonts}
+\usepackage{fontspec}
+\setmainfont[BoldFont=lmroman10-bold.otf,ItalicFont=lmroman10-italic.otf,BoldItalicFont=lmroman10-bolditalic.otf]{lmroman10-regular.otf}
+\usepackage{amsmath,amssymb,array,booktabs,colortbl,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{Ink}{HTML}{101010}
+\definecolor{Ash}{HTML}{49515B}
+\definecolor{Rule}{HTML}{B9C2C8}
+\definecolor{Accent}{HTML}{A43712}
+\definecolor{DeepBlue}{HTML}{173B59}
+\definecolor{HeaderBlue}{HTML}{BED5E9}
+\definecolor{ResultBlue}{HTML}{EAF2F8}
+\definecolor{TableRule}{HTML}{647F95}
+
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{frametitle}{fg=Ink,bg=white}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.85cm,text margin right=0.85cm}
+
+% Small section tag above each frame title, e.g. \setdeckpart{Data}.
+\newcommand{\deckpart}{}
+\newcommand{\setdeckpart}[1]{\gdef\deckpart{#1}}
+\newcommand{\sectiontag}{%
+  \begingroup\setlength{\fboxsep}{2.2pt}%
+    \colorbox{ResultBlue}{\hspace{1.6pt}{\fontsize{6.8}{8.3}\selectfont
+      \bfseries\color{DeepBlue}\strut\MakeUppercase{\deckpart}}\hspace{1.6pt}}%
+  \endgroup}
+
+\setbeamertemplate{frametitle}{%
+  \vspace{0.22cm}%
+  \begin{beamercolorbox}[wd=\textwidth,sep=0pt]{frametitle}%
+    \noindent\sectiontag\par\vspace{0.11cm}%
+    \hbox to \textwidth{\strut\insertframetitle\hfil
+       \raisebox{-0.16cm}{\includegraphics[width=1.20cm]{Images/fpt-logo.png}}}%
+    \vspace{0.12cm}{\color{Rule}\hrule height 0.35pt}%
+  \end{beamercolorbox}\vskip0.20cm
+}
+
+% Footer: thesis reference on the left (\shortref{Thesis \S5.3}), page number on the right.
+\newcommand{\shortref}[1]{\gdef\deckref{#1}}
+\newcommand{\deckref}{}
+% Main slides are numbered n/N (N = last main slide); backup slides B1, B2, ...
+\newif\ifbackupmode \backupmodefalse
+\newcounter{backupoffset}
+\newcommand{\backupstart}{\global\backupmodetrue\setcounter{backupoffset}{\value{framenumber}}}
+\setbeamertemplate{footline}{%
+   \hbox to \paperwidth{\hskip0.85cm\color{Ash}\scriptsize\strut\deckref
+      \hfil\ifbackupmode Backup B\the\numexpr\value{framenumber}-\value{backupoffset}\relax
+      \else\insertframenumber/\inserttotalframenumber\fi\hskip0.85cm}\vskip0.22cm}
+
+% Divider slide at the start of each speaker's part.
+% \speakerdivider{Part II}{Data and experimental protocol}{Tran Manh Hung}{Which data may be used, when, and how are methods scored?}
+\newcommand{\speakerdivider}[4]{%
+  \shortref{}%
+  \begin{frame}[plain,noframenumbering]
+  \vfill\centering
+  {\small\color{Ash}\MakeUppercase{#1}\par}\vspace{0.25cm}
+  {\fontsize{22}{26}\selectfont\bfseries\color{DeepBlue}#2\par}\vspace{0.3cm}
+  {\large #3\par}\vspace{0.6cm}
+  {\color{Ink}\itshape #4\par}
+  \vfill
+  \end{frame}}
+% Same, for the technical appendix sections.
+\newcommand{\backupdivider}[2]{%
+  \shortref{}%
+  \begin{frame}[plain,noframenumbering]
+  \vfill\centering
+  {\small\color{Ash}TECHNICAL APPENDIX\par}\vspace{0.25cm}
+  {\fontsize{20}{24}\selectfont\bfseries\color{DeepBlue}#1\par}\vspace{0.3cm}
+  {\color{Ink}#2\par}
+  \vfill
+  \end{frame}}
+
+% Speaker notes (hidden in the projection PDF).
+\newcommand{\speak}[1]{\note{#1}}
+\setbeameroption{hide notes}
+
+\setlength{\tabcolsep}{9pt}
+\renewcommand{\arraystretch}{1.24}
+\newenvironment{evidencetable}[1]{%
+  \begingroup\arrayrulecolor{TableRule}\setlength{\arrayrulewidth}{0.42pt}%
+  \begin{tabular}{#1}%
+}{\end{tabular}\endgroup}
+\setlength{\abovedisplayskip}{8pt}
+\setlength{\belowdisplayskip}{8pt}
+\newcommand{\remark}[1]{\par\smallskip{\small\color{Ash}#1}\par}
+\newcommand{\key}[1]{\textcolor{DeepBlue}{\textbf{#1}}}
+\tikzset{flowarr/.style={-{Latex[length=2.2mm]},draw=DeepBlue,line width=.6pt},
+  flowlabel/.style={align=center,font=\normalsize,inner sep=2pt}}
+
+\hypersetup{pdftitle={Adaptive Transfer Learning for Cold-Start Electric Vehicle Charging Demand Forecasting},pdfauthor={AIP491 Group 10}}
+
+% Row with a label, a bold answer and a short explanation (used for RQ summaries).
+\newcommand{\briefrow}[3]{%
+  \noindent\begin{minipage}[t]{0.09\textwidth}
+    \raggedright\key{#1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.89\textwidth}
+    \raggedright\textbf{#2}\par\vspace{0.065cm}\small #3
+  \end{minipage}\par
+}
+\usetikzlibrary{calc}
+
+% Lists: small square bullets and plain numbers in the accent blue.
+\setbeamertemplate{itemize item}{\raisebox{0.2em}{\color{DeepBlue}\rule{0.3em}{0.3em}}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.2em}{\color{Ash}\rule{0.25em}{0.25em}}}
+\setbeamertemplate{enumerate item}{\color{DeepBlue}\insertenumlabel.}
+
+% Thesis figures (overview) need these.
+\usepackage{fontawesome5}
+\usepackage{setspace}
+\usepackage{appendixnumberbeamer}
+\usepackage{multirow}
+\usetikzlibrary{fit,backgrounds,shapes.geometric}

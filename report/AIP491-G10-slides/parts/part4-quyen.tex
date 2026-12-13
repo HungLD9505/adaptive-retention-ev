@@ -1,0 +1,1179 @@
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+% ================================================================ PART 4 (Nguyen Manh Quyen)
+% Retention (L2-SP), choosing lambda, fixed and adaptive L2-SP, RQ2, RQ3, discussion and conclusion
+% (checklist items 4.1-4.84; 4.85 "Thank you" is the closing slide of main.tex).
+% Order: A scientific basis -> B formulation -> C choosing lambda -> D fixed and adaptive -> E RQ2
+% -> F RQ3 -> G discussion and conclusion.
+% Sources: thesis Ch. 2.3, Ch. 4 (4.1, 4.3-4.5, Alg. 4.1-4.2, Table 4.2, Eqs. 4.2-4.7), Ch. 5, Ch. 6, App. A-B,
+% Results/*.tex; code ev_coldstart/{model,replay,evaluate}.py, tools/coldstart_{e2e,analyze}.py;
+% run outputs under ~/TFL-EV-runs (named on the slides that use them).
+% Figures: /private/tmp/claude-501/s/395369050444/scratchpad/p4r2/fig_p4_r2.py (all p4-* figures).
+\usetikzlibrary{decorations.pathmorphing,decorations.pathreplacing}
+% Helpers of this part.
+\providecommand{\pfourbox}[2][ResultBlue!60]{%
+  \begingroup\setlength{\fboxsep}{5pt}\fcolorbox{TableRule}{#1}{\parbox{0.93\textwidth}{\small #2}}\endgroup}
+\providecommand{\pfourleg}[1]{\par\smallskip{\footnotesize\color{Ash}#1}\par}
+\providecommand{\pfourillu}[1][Illustrative example, not experimental data]{{\footnotesize\color{Accent}\textbf{#1}}}
+\providecommand{\pfoursig}[1]{{\boldmath\bfseries #1}}
+\tikzset{pfourc/.style={draw=TableRule,line width=.45pt,align=left,inner sep=4pt,font=\footnotesize,
+           execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+         pfourh/.style={font=\scriptsize\bfseries,text=DeepBlue,anchor=south west,inner sep=1pt}}
+% Two boxes of equal height side by side: \pfourpair[min height]{fill 1}{text 1}{fill 2}{text 2}.
+\providecommand{\pfourpair}[5][1.4cm]{\begin{tikzpicture}
+  \node[pfourc,fill=#2,text width=6.5cm,minimum height=#1,anchor=north west] at (0,0) {#3};
+  \node[pfourc,fill=#4,text width=6.5cm,minimum height=#1,anchor=north west] at (7.0,0) {#5};
+\end{tikzpicture}}
+
+% ================================================================ A. SCIENTIFIC FOUNDATION OF RETENTION
+% ---------------------------------------------------------------- A1 Limits of plain fine-tuning (4.1, 4.2)
+\setdeckpart{Retention basis}
+\shortref{Thesis \S4.3 (Reason for the penalty), Table~4.3; Kumar et al.\ (2022); code: replay.py}
+\begin{frame}{Few days of data: fine-tuning may drift}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\small\key{What a new station offers}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}$k$ (days) & 1 & 2 & 4 & 7\\\hline
+hourly values & 24 & 48 & 96 & 168\\\hline
+windows $P(k)$ at $T_0$ & 0 & \textbf{1} & 49 & 121\\\hline
+\end{evidencetable}\par
+{\scriptsize\color{Ash}Window counts as in ``Few windows at small $k$, none at $k=1$''.\par}
+\vspace{0.15cm}
+{\footnotesize UrbanEV M7, first update: 50 steps $\times$ 128 windows drawn with replacement.\par}
+{\footnotesize At $k=2$ that is \textbf{6{,}400 draws of the same window}.\par}
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\begin{tikzpicture}[c/.style={pfourc,text width=5.7cm,minimum height=0.8cm}]
+  \node[c,fill=Accent!8] (a) at (0,0) {few target values, one or two days};
+  \node[c,fill=Accent!8] (b) at (0,-1.1) {many updates on the same windows};
+  \node[c,fill=Accent!8] (c) at (0,-2.2) {weights can move to fit the noise of those days};
+  \node[c,fill=Accent!8] (d) at (0,-3.3) {patterns learned on the city's other stations can be lost (Kumar et al., 2022)};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c); \draw[flowarr] (c)--(d);
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.2cm}
+\pfourbox{\footnotesize\textbf{A hypothesis, not a measured overfit.} Plain fine-tuning (M7) still beat target-only at every $k\ge2$ in RQ1. RQ2 asks whether \emph{limiting} how far the weights move helps further.}
+\speak{Em là Quyền, trình bày phần cuối: retention, lambda thích nghi, RQ2, RQ3 và kết luận. Đức Hùng kết thúc RQ1 bằng câu hỏi: giữa model đóng băng và fine-tune tự do có điểm nào tốt hơn không. Em bắt đầu từ vấn đề. Một trạm mới với k ngày có bao nhiêu cửa sổ train, Mạnh Hùng đã chỉ ra: k bằng 1 không có, k bằng 2 chỉ một, k bằng 7 có 121. Lần cập nhật đầu của fine-tune trên UrbanEV là 50 bước, mỗi bước rút 128 cửa sổ có hoàn lại; với k bằng 2 đó là 6.400 lần rút cùng một cửa sổ, tức cùng 24 giờ đích. Chuỗi rủi ro bên phải theo mục 4.3: ít giá trị, nhiều lần cập nhật trên cùng dữ liệu, trọng số có thể đi theo nhiễu của mấy ngày đó, và những gì học từ các trạm khác trong thành phố có thể bị mất; Kumar 2022 cho thấy fine-tune toàn bộ có thể làm méo đặc trưng đã học. Câu hỏi của RQ2: nếu giới hạn khoảng di chuyển của trọng số thì có tốt hơn nữa không.}
+\end{frame}
+
+% ---------------------------------------------------------------- A2 Retain vs learn; three options (4.3, 4.4)
+\shortref{Thesis \S2.3.1, \S4.3; Kumar et al.\ (2022); Lee et al.\ (2023); Tables A.3--A.4}
+\begin{frame}{Freezing and free tuning are two extremes}
+\centering
+{\small Retain the source or learn the station: three ways to settle it.\par}
+\vspace{0.3cm}
+\footnotesize\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.14\textwidth}|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.26\textwidth}|>{\raggedright\arraybackslash}p{0.24\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{option} & \textbf{what may change} & \textbf{evidence outside EV} & \textbf{here (RQ1)}\\\hline
+freezing & nothing, or some layers (all or nothing per layer) & the best layers depend on the shift (Lee et al., 2023) & M5 worse than M7 on UrbanEV and the pool; SZH $k\le14$ n.s.\\\hline
+\rowcolor{ResultBlue}penalty (L2-SP) & every weight, at a cost for leaving $\theta_{\mathrm{src}}$ & Li et al.\ (2018), next slide & not in RQ1: the subject of this part\\\hline
+fine-tuning & every weight, freely & can distort pretrained features (Kumar et al., 2022) & M7: best trained RQ1 method\\\hline
+\end{evidencetable}
+
+\vspace{0.3cm}
+{\small\key{So}: neither extreme is shown to win everywhere; how much to retain has to be measured (thesis \S2.3.1).\par}
+\speak{Đức đã trình bày thế giằng co giữa giữ kiến thức source và học đặc điểm riêng của trạm ở phần một, trong slide ``Retention and adaptation: the idea''; em không nhắc lại. Câu hỏi là trọng số được phép đi xa đến đâu. Bảng so ba cách trả lời, theo mục 2.3.1: đóng băng, penalty và fine-tune tự do. Đóng băng là lựa chọn tất cả hoặc không gì cả cho từng lớp; Lee và cộng sự 2023 thấy lớp nào nên tune tùy cách target khác source. Fine-tune toàn bộ có thể làm méo đặc trưng đã học, theo Kumar 2022. Ở giữa là penalty, chưa có trong RQ1 và là chủ đề của phần này. Cột cuối là bằng chứng RQ1 ngay trong luận văn: model đóng băng M5 thua fine-tune M7 trên UrbanEV và nhóm năm thành phố, nhưng ở Thâm Quyến với k đến 14 thì chưa chỉ ra được là tệ hơn có ý nghĩa; còn M7 là phương pháp train tốt nhất của RQ1. Vậy chưa cực nào được chứng minh là thắng ở mọi nơi; mức giữ lại phải được đo, đúng kết luận của mục 2.3.1. Cách đo đó cần một công cụ liên tục nối hai cực, và đó là L2-SP.}
+\end{frame}
+
+% ---------------------------------------------------------------- A3 Regularisation, ordinary L2, L2-SP paper (4.5, 4.6, 4.7, 4.8)
+\shortref{Bishop (2006) \S1.1; thesis \S2.3.2, Eq.~(2.2); Li, Grandvalet \& Davoine (ICML 2018), Table 2}
+\begin{frame}{L2-SP: anchor at the source, not at zero}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.52\textwidth}
+\small\key{Regularisation}: add $\lambda\,\Omega(\theta)$ to the loss ($\lambda\ge0$)\par\smallskip
+{\footnotesize $\Omega$ states which weights are preferred before seeing data; it limits over-fitting when data are few (Bishop, 2006).\par}
+\vspace{0.1cm}
+\centering
+\begin{tikzpicture}[pan/.style={draw=Rule,line width=.45pt,minimum width=6.4cm,minimum height=1.0cm}]
+  \node[pan] at (0,0) {}; \node[pan] at (0,-1.15) {};
+  \node[font=\scriptsize\bfseries,anchor=west] at (-3.1,0.3) {ordinary L2: $\Omega=\lVert\theta\rVert_2^2$};
+  \fill[Ash] (-2.4,-0.17) circle (2.2pt); \node[font=\scriptsize,text=Ash,below] at (-2.4,-0.21) {$\mathbf 0$};
+  \fill[DeepBlue] (0.3,-0.17) circle (2.2pt); \node[font=\scriptsize,text=DeepBlue,below] at (0.3,-0.21) {$\theta_{\mathrm{src}}$};
+  \draw[fill=white,line width=.8pt] (2.3,-0.13) circle (2.2pt);
+  \draw[decorate,decoration={coil,aspect=0.5,segment length=3pt,amplitude=2.2pt},Ash,line width=.6pt] (-2.3,-0.17) -- (2.2,-0.13);
+  \node[font=\scriptsize\bfseries,text=Accent,anchor=west] at (-3.1,-0.85) {L2-SP: $\Omega=\tfrac{\alpha}{2}\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2$};
+  \fill[Ash] (-2.4,-1.32) circle (2.2pt); \node[font=\scriptsize,text=Ash,below] at (-2.4,-1.36) {$\mathbf 0$};
+  \fill[DeepBlue] (0.3,-1.32) circle (2.2pt); \node[font=\scriptsize,text=DeepBlue,below] at (0.3,-1.36) {$\theta_{\mathrm{src}}$};
+  \draw[fill=white,line width=.8pt] (2.3,-1.28) circle (2.2pt);
+  \draw[decorate,decoration={coil,aspect=0.5,segment length=3pt,amplitude=2.2pt},Accent,line width=.6pt] (0.4,-1.31) -- (2.2,-1.28);
+\end{tikzpicture}\par
+\vspace{0.05cm}
+{\scriptsize\raggedright schematic. $\alpha=0$: plain fine-tuning; $\alpha\to\infty$: frozen. Chapter 4 writes $\lambda=\alpha/2$.\par}
+\end{column}
+\begin{column}{0.45\textwidth}
+\small\key{What the L2-SP paper reported}\par\smallskip
+\scriptsize\renewcommand{\arraystretch}{1.03}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.25\linewidth}|>{\raggedright\arraybackslash}p{0.66\linewidth}|}
+\hline
+setting & image classification (ResNet-101)\\\hline
+compared with & fine-tuning with ordinary L2 weight decay\\\hline
+finding & higher accuracy (MIT Indoors 84.2\% vs 79.6\%); larger gain with less target data\\\hline
+\rowcolor{Accent!8}not covered & time series, recurrent networks, charging stations\\\hline
+\rowcolor{Accent!8}later work & informative-prior gains negligible on some datasets when every method is tuned per data size (Harvey et al., 2024b)\\\hline
+\rowcolor{ResultBlue}reading & credible for little data; not shown for EV forecasting, so tested here\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{Penalty này là một dạng regularisation: cộng vào loss một số hạng phạt lambda nhân Omega, trong đó Omega mã hóa trọng số nào ta ưu tiên trước khi thấy dữ liệu; Bishop 2006 dùng nó để hạn chế overfitting khi dữ liệu ít, đúng tình huống trạm mới. Dạng quen thuộc là L2 thông thường, hay weight decay: Omega bằng bình phương chuẩn của theta, lò xo neo ở gốc 0 và kéo trọng số khỏi những gì source đã học; trong transfer, số 0 không có ý nghĩa đặc biệt. Li, Grandvalet và Davoine, ICML 2018, neo ở trọng số source: Omega bằng alpha chia 2 nhân bình phương khoảng cách tới theta-src, công thức 2.2 của luận văn; chương 4 viết lambda bằng alpha chia 2. Alpha bằng 0 là fine-tune thường, alpha rất lớn là đóng băng. Bài báo làm phân loại ảnh bằng ResNet-101; đối chứng là fine-tune với weight decay L2, không phải fine-tune không regularise; ví dụ MIT Indoors 84,2 so với 79,6 phần trăm, lợi ích lớn hơn khi ít dữ liệu target. Không có chuỗi thời gian, mạng hồi quy hay trạm sạc; và Harvey 2024 cho thấy lợi ích của prior có thể không đáng kể khi mọi phương pháp được tune.}
+\end{frame}
+
+% ---------------------------------------------------------------- A4 Why L2-SP for EV (4.9)
+\shortref{Thesis \S2.3.2, \S2.5, \S4.3; Mukhoti et al.\ (2024); Harvey et al.\ (2024a); code: model.py (l2\_sp)}
+\begin{frame}{Why L2-SP suits the EV cold start}
+\centering
+\vspace{-0.1cm}
+\begin{tikzpicture}[c/.style={pfourc,text width=3.85cm,minimum height=1.75cm,anchor=north west}]
+  \node[pfourh] at (0,0.05) {1\enspace FITS THE PROBLEM};
+  \node[c,fill=ResultBlue!60] at (0,0) {a continuous strength; most EV studies reviewed freeze or replace layers (see ``What these EV studies leave open'')};
+  \node[pfourh] at (4.35,0.05) {2\enspace NESTS M7 AND M5};
+  \node[c,fill=ResultBlue!60] at (4.35,0) {$\lambda=0$ is M7; very large $\lambda$ approaches M5: one axis links the two RQ1 extremes};
+  \node[pfourh] at (8.7,0.05) {3\enspace ONE CONSTANT};
+  \node[c,fill=ResultBlue!60] at (8.7,0) {only $\lambda$ to choose; a published method; same code for DLinear (7{,}944 weights) and GRU (62{,}552)};
+\end{tikzpicture}
+
+\vspace{0.2cm}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.55\textwidth}|>{\raggedright\arraybackslash}p{0.3\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{alternative (thesis \S2.3.2)} & \textbf{status}\\\hline
+penalty on internal features (Mukhoti et al., 2024) & not tested in this thesis\\\hline
+strength learned with a data term (Harvey et al., 2024a) & not tested in this thesis\\\hline
+\end{evidencetable}
+
+{\scriptsize\color{Ash}Thesis \S2.3.2: the weight-space form ``is defined in a published method and needs no constant other than its strength''.\par}
+\vspace{0.1cm}
+\pfourbox{\footnotesize\textbf{Hypothesis (RQ2):} with a short target history, L2-SP may beat plain fine-tuning.\enspace \textbf{Control:} M8 (L2-SP, $\lambda$ chosen below) vs M7: same source weights, settings and windows; only $\lambda$ differs.}
+\speak{Vì sao chọn L2-SP cho bài toán EV, ba lý do. Một, hợp bài toán: penalty cho một độ mạnh liên tục, trong khi phần lớn nghiên cứu EV đã rà soát adapt bằng lựa chọn rời rạc như đóng băng hay thay lớp. Hai, nó chứa sẵn các đối chứng: lambda bằng 0 là M7, lambda rất lớn tiến tới M5, nên một trục lambda nối hai cực của RQ1. Ba, chỉ có một hằng số phải chọn, đây là phương pháp đã công bố, và cùng hàm l2\_sp cộng trên mọi tensor, dùng được cho cả DLinear 7.944 trọng số và GRU 62.552 trọng số. Luận văn cũng nêu hai lựa chọn khác: penalty trên đặc trưng bên trong như Mukhoti 2024, hoặc học độ mạnh bằng một số hạng dữ liệu như Harvey 2024; cả hai không được thử trong luận văn. Từ đó giả thuyết của RQ2: với lịch sử ngắn, L2-SP có thể thắng fine-tune thường. Đối chứng là M8 so với M7, cùng trọng số source, cùng thiết lập, cùng cửa sổ train, chỉ khác lambda; M8 được định nghĩa chính xác ở phần sau.}
+\end{frame}
+
+% ---------------------------------------------------------------- A5 Probabilistic reading (4.10)
+\shortref{Thesis \S2.3.2, \S4.3; Bishop (2006) \S3.3 (Gaussian prior $\Leftrightarrow$ quadratic penalty)}
+\begin{frame}{L2-SP is a Gaussian prior at the source}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.54\textwidth}
+\small\key{Assumptions}\par\smallskip
+\footnotesize
+(1) prior $\theta\sim\mathcal N(\theta_{\mathrm{src}},\sigma^2 I)$\par
+(2) $\ell_j$: negative log-likelihood of example $j$ (Laplace for MAE, which adds a scale constant to $\lambda_{\mathrm{eff}}$)\par
+(3) the $N$ examples are independent\par\smallskip
+\small\key{MAP}: minimise\par
+\vspace{-0.3cm}
+\[
+\sum_{j=1}^{N}\ell_j(\theta)+\frac{1}{2\sigma^2}\lVert\theta-\theta_{\mathrm{src}}\rVert^2
+\]
+\vspace{-0.1cm}
+divided by $N$:\par
+\vspace{-0.25cm}
+\[
+\frac1N\sum_{j}\ell_j+\underbrace{\tfrac{1}{2\sigma^2N}}_{\lambda_{\mathrm{eff}}}\lVert\theta-\theta_{\mathrm{src}}\rVert^2
+\]
+\end{column}
+\begin{column}{0.43\textwidth}
+\begin{tikzpicture}[c/.style={pfourc,text width=5.2cm,minimum height=1.05cm}]
+  \node[c,fill=ResultBlue!60] (a) at (0,0) {\textbf{sum loss}: the prior loses weight as $N$ grows};
+  \node[c,fill=Accent!8] (b) at (0,-1.3) {\textbf{average loss, fixed $\lambda$} (Eq.~4.2): the penalty weight does \emph{not} shrink by itself};
+  \node[c,fill=HeaderBlue!60] (c) at (0,-2.6) {\textbf{M9} adjusts $\lambda$ according to the development-selected schedule};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c);
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\vspace{0.05cm}
+{\scriptsize\color{Accent}Suggests, without proving, that the best $\lambda$ may change with data. Consecutive windows overlap, so they are not independent: $\lambda\propto1/N$ is not established (and $\lambda_{\mathrm{eff}}$ is only up to a scale constant); M9 does not use it.\par}
+\speak{L2-SP còn có cách đọc theo xác suất, mục 2.3.2, dựa trên Bishop 2006, với ba giả định. Một, prior chuẩn quanh theta-src với phương sai sigma bình phương. Hai, mỗi số hạng dữ liệu là âm log-likelihood của một ví dụ; với MAE đó là likelihood Laplace, thêm một hằng số tỉ lệ vào lambda hiệu dụng. Ba, N ví dụ độc lập. Ước lượng MAP cực tiểu tổng loss của N ví dụ cộng bình phương khoảng cách tới source chia 2 sigma bình phương: đó là dạng L2-SP. Số hạng dữ liệu là tổng, lớn dần theo N, còn số hạng prior cố định, nên khi dữ liệu nhiều lên prior tự nhẹ đi; chia cho N, hệ số hiệu dụng giảm theo 1 chia N. Nhưng luận văn dùng loss trung bình với lambda cố định, nên sự giảm này không tự xảy ra, và M8 giữ lambda không đổi. M9 điều chỉnh lambda theo lịch được chọn trên development; lịch đó có thể giảm hoặc tăng. Cách đọc xác suất chỉ gợi ý chứ không chứng minh, và giả định độc lập không đúng vì các cửa sổ liền nhau chồng lấn gần hết: quan hệ lambda tỉ lệ 1 chia N không được thiết lập, và M9 không dùng nó.}
+\end{frame}
+
+% ================================================================ B. MATHEMATICAL FORMULATION
+% ---------------------------------------------------------------- B1 Penalty, symbols, full loss (4.11, 4.12, 4.14)
+\setdeckpart{L2-SP formulation}
+\shortref{Thesis \S4.3, Eq.~(4.2); code: model.py (l1\_per\_station, l2\_sp), replay.py}
+\begin{frame}{The L2-SP loss and its symbols}
+\centering
+\vspace{-0.45cm}
+\[
+\mathcal L_s(\theta)=\underbrace{\frac{1}{\max(1,|C|)}\sum_{(i,h)\in C}\big|\hat{\tilde y}_{i,h}(\theta)-\tilde y_{i,h}\big|}_{\mbox{\footnotesize masked MAE (as in ``Train with masked MAE, score with MAE'')}}
+\;+\;\underbrace{\lambda\,\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2}_{\mbox{\footnotesize L2-SP penalty}}
+\]
+\vspace{-0.2cm}
+\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\centering\arraybackslash}p{0.14\textwidth}|>{\raggedright\arraybackslash}p{0.55\textwidth}|>{\raggedright\arraybackslash}p{0.2\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{symbol} & \textbf{meaning} & \textbf{in the code}\\\hline
+$\theta$ & all weights of station $s$'s copy (backbone, head) & one row per station\\\hline
+$\theta_{\mathrm{src}}$ & city source model; fixed anchor, not trained here & \texttt{anchor}\\\hline
+$\lVert\theta-\theta_{\mathrm{src}}\rVert_2^2$ & sum over \textbf{every} weight of the squared change & \texttt{l2\_sp}: all tensors\\\hline
+$\lambda\ge0$ & $0$ (M7); per $k$ or per day of data (L2-SP) & \texttt{lam}, per row\\\hline
+$C$, $\tilde y$, $\hat{\tilde y}$ & valid cells of 128 windows; scaled actual, forecast & \texttt{mask}\\\hline
+\end{evidencetable}
+
+\vspace{0.12cm}
+\vspace{0.1cm}{\footnotesize\key{Average, not sum}: a mean over $C$ ($\max(1,|C|)$ only guards an empty $C$; $|C|>0$ in practice), so its weight does not grow with more windows. Code: \texttt{l1\_per\_station + lam * l2\_sp}\par}
+\speak{Công thức chính xác, phương trình 4.2. Số hạng đầu là MAE có mask Đức Hùng đã trình bày; trong code mẫu số là max của 1 và số ô hợp lệ, chỉ để tránh chia cho 0, thực tế C luôn khác rỗng nên giống như luận văn viết 1 chia |C|. Số hạng mới là penalty L2-SP: lambda nhân bình phương khoảng cách giữa trọng số hiện tại và trọng số source. Theta là toàn bộ trọng số của bản sao model ở trạm s, cả backbone lẫn head; theta-src là model source của thành phố, giữ cố định làm mỏ neo, trong code là anchor và không bao giờ được train ở bước này. Chuẩn bình phương cộng trên mọi trọng số, hàm l2\_sp cộng trên mọi tensor. Lambda không âm: bằng 0 cho M7; với L2-SP, lambda được chọn theo k hoặc theo số ngày dữ liệu, em định nghĩa ở phần sau; trong code lambda là một số cho mỗi hàng, tức mỗi trạm và biến thể. C là các ô đích hợp lệ của 128 cửa sổ. Điểm quan trọng: số hạng dữ liệu là trung bình, không phải tổng, nên khi có nhiều cửa sổ hơn, trọng lượng của nó so với penalty không tăng.}
+\end{frame}
+
+% ---------------------------------------------------------------- B2 One weight: penalty, gradient, balance (4.13, 4.15, 4.16)
+\shortref{Thesis \S4.3, Eqs.~(4.2)--(4.3); code: PyTorch autograd}
+\begin{frame}{One weight: penalty, gradient, balance}
+\centering
+\vspace{-0.7cm}
+\small\[
+\frac{\partial\mathcal L_s}{\partial\theta}=\underbrace{\frac{1}{\max(1,|C|)}\sum_{(i,h)\in C}g_{i,h}\,\frac{\partial\hat{\tilde y}_{i,h}}{\partial\theta}}_{\mbox{\scriptsize forecast gradient (the station's windows)}}
+\;+\;\underbrace{\textcolor{Accent}{2\lambda(\theta-\theta_{\mathrm{src}})}}_{\mbox{\scriptsize retention gradient}}
+\]
+\vspace{-0.3cm}
+{\scriptsize\color{Ash}$g_{i,h}=\pm1$ if the error is not 0, 0 at error 0 (PyTorch), see ``$|x|$ has slope $\pm1$, and a subgradient at 0''.\par}
+\vspace{0.2cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\centering
+\pfourillu\par
+\begin{tikzpicture}[x=0.95cm]
+  \draw[Ash,line width=.6pt,-{Latex[length=2mm]}] (-0.3,0) -- (5.3,0) node[right,font=\footnotesize]{$\theta$};
+  \foreach \v in {0,1,2,3,4,5} {\draw[Ash] (\v,-0.07) -- (\v,0.07); \node[font=\scriptsize,text=Ash,below] at (\v,-0.08) {\v};}
+  \fill[DeepBlue] (2,0) circle (2.8pt); \node[font=\scriptsize,text=DeepBlue,above=2pt] at (2,0.04) {$\theta_{\mathrm{src}}=2$};
+  \draw[fill=white,line width=.8pt] (4,0) circle (2.8pt); \node[font=\scriptsize,above=2pt] at (4,0.04) {$\theta=4$};
+  \draw[decorate,decoration={coil,aspect=0.5,segment length=3pt,amplitude=2.5pt},Accent,line width=.6pt] (2.08,0) -- (3.92,0);
+  \draw[-{Latex[length=2.2mm]},Accent,line width=1pt] (3.9,-0.5) -- (2.9,-0.5);
+\end{tikzpicture}\par
+\footnotesize$\lambda=0.5$: penalty $0.5\times(4-2)^2=\mathbf{2.00}$\par
+gradient $2\times0.5\times2=\mathbf{2.00}>0$: a plain step moves $\theta$ \textbf{left}\par
+{\scriptsize\color{Ash}(Adam rescales each weight's step: only the direction.)\par}
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+\pfourillu\par
+\small\key{Where the two pulls balance}\par
+\footnotesize constant data gradient $-0.30$:\par
+\small$-0.30+2\lambda(\theta-\theta_{\mathrm{src}})=0\Rightarrow\theta-\theta_{\mathrm{src}}=\dfrac{0.30}{2\lambda}$\par\smallskip
+\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3.5pt}\footnotesize
+\begin{evidencetable}{|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}$\lambda$ & 0 & 0.5 & 5 & 50\\\hline
+stops at distance & none & 0.30 & 0.03 & 0.003\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{Gradient của loss đầy đủ là phương trình 4.3, gồm hai phần. Phần dự báo: mỗi ô hợp lệ đóng góp cộng hoặc trừ 1 chia số ô, nhân đạo hàm của dự báo theo trọng số; tại sai số bằng 0 dùng subgradient, PyTorch lấy 0. Phần retention, màu đỏ: 2 lambda nhân khoảng cách tới source; nó chỉ phụ thuộc khoảng cách và luôn kéo về source, còn gradient dự báo phụ thuộc cửa sổ của trạm. Ví dụ minh họa với một trọng số: source bằng 2, hiện tại bằng 4, lambda 0,5. Penalty là 0,5 nhân 2 bình phương, bằng 2,00; đạo hàm là 2 nhân 0,5 nhân 2, cũng 2,00, dương, nên một bước gradient descent đưa theta sang trái, về phía source. Đây chỉ là hướng của lực kéo: Adam chuẩn hóa bước từng trọng số nên độ lớn bước không phải eta nhân 2. Bên phải, giả sử dữ liệu luôn đẩy trọng số với gradient không đổi trừ 0,30: trọng số dừng khi tổng gradient bằng 0, tức khoảng cách 0,30 chia 2 lambda; lambda 0,5 dừng ở 0,30, lambda 5 ở 0,03, lambda 50 ở 0,003. Penalty không cấm di chuyển, nó quyết định dữ liệu đẩy được bao xa.}
+\end{frame}
+
+% ---------------------------------------------------------------- B3 Meaning of lambda (4.17)
+\shortref{Thesis \S4.4; dev.\ run UrbanEV seed 1, $k=7$ (manifest.json retention\_r, station\_mae.csv)}
+\begin{frame}{Larger $\lambda$: closer weights, higher error}
+\centering
+\vspace{-0.4cm}
+\includegraphics[width=5.4in]{Images/p4-lambda-meaning.pdf}\par
+\vspace{-0.1cm}
+{\scriptsize\color{Ash}Development run (not Final): UrbanEV, seed 1, $k=7$, 285 stations; distance at the end of the replay, mean over stations: 18.3\% (M7), 8.1\% at $10^{-2}$, 0.87\% at $1$, 0.09\% at $100$; error relative to daily naive.\par}
+\vspace{0.08cm}
+{\footnotesize In this setup $\lambda\le10^{-2}$ behaves like M7 and $\lambda\ge10^{3}$ like M5; the limits depend on dataset and $k$. \key{No natural unit}: $\lambda$ multiplies a sum over all weights (7{,}944 in DLinear, 62{,}552 in GRU).\par}
+\speak{Ý nghĩa của lambda bằng số thật, từ một lần chạy development: UrbanEV, seed 1, k bằng 7, 285 trạm (manifest.json, station\_mae.csv); đây không phải kết quả Final. Hình trái là khoảng cách tương đối của trọng số tới source ở cuối replay, trung bình trên trạm, trục tung log: M7, lambda bằng 0, đi xa 18,3 phần trăm; lambda 10 mũ trừ 2 còn 8,1; lambda 1 còn 0,87; lambda 100 còn 0,09. Lambda lớn hơn thì trọng số ở gần source hơn. Hình phải là sai số tương đối trung bình hình học so với naive theo ngày: 0,702 cho M7, gần như không đổi đến 10 mũ trừ 2, rồi tăng tới 0,770 ở 10 mũ 3, rất gần 0,774 của model đóng băng. Mục 4.4 nói khoảng 10 mũ trừ 2 trở xuống gần fine-tune thường, 10 mũ 3 trở lên gần đóng băng: đúng với thiết lập này, nhưng ranh giới phụ thuộc dataset và k. Lambda cũng không có đơn vị tự nhiên: nó nhân tổng bình phương thay đổi của mọi trọng số, 7.944 với DLinear nhưng 62.552 với GRU. Vì vậy ranh giới phải tìm từ dữ liệu, đó là bước 1.}
+\end{frame}
+
+% ---------------------------------------------------------------- B4 M5, M7, M8 (4.18)
+\shortref{Thesis \S4.3, Tables~4.1, 4.3; code: replay.py (Variant, replay\_neural)}
+\begin{frame}{M8 differs from M7 only in $\lambda$}
+\centering
+\footnotesize\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.1\textwidth}|>{\raggedright\arraybackslash}p{0.16\textwidth}|>{\raggedright\arraybackslash}p{0.2\textwidth}|>{\raggedright\arraybackslash}p{0.27\textwidth}|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{start} & \textbf{$\lambda$} & \textbf{optimisation steps} & \textbf{in the code}\\\hline
+M5 frozen & $\theta_{\mathrm{src}}$ & -- (limit of large $\lambda$) & \textbf{none take effect} & row with \texttt{trains=False}; weights restored after every block\\\hline
+M7 fine-tuning & $\theta_{\mathrm{src}}$ & 0 & initial + daily blocks & tuned settings\\\hline
+\rowcolor{ResultBlue}M8 L2-SP & $\theta_{\mathrm{src}}$ & $\lambda^*(k)$, fixed & same blocks as M7 & same settings; same window stream per station\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+\begin{tikzpicture}[c/.style={pfourc,text width=3.85cm,minimum height=1.9cm,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{M8 vs M7}\\[2pt]same network, steps and windows: \textbf{isolates the penalty}};
+  \node[c,fill=Accent!8] at (4.35,0) {\textbf{M8 vs M5}\\[2pt]steps are taken \emph{and} the pull is finite: not a pure $\lambda$ contrast};
+  \node[c,fill=Accent!8] at (8.7,0) {\textbf{M5: frozen limit, not $\lambda=\infty$}\\[2pt]the limit of large $\lambda$; no run with infinite $\lambda$ exists};
+\end{tikzpicture}
+\speak{Ba phương pháp cùng xuất phát từ theta-src nhưng khác nhau ở điểm nào. M5 đóng băng: không có lambda, về khái niệm là giới hạn khi lambda rất lớn, và không có bước tối ưu nào có tác dụng; trong code, M5 là một hàng có cờ trains bằng False, được batch chung với các hàng khác, và trọng số của nó được khôi phục lại sau mỗi khối bước, nên không bao giờ đổi. M7 là fine-tune với lambda bằng 0, chạy khối khởi đầu và các khối hằng ngày như Đức Hùng đã trình bày ở slide ``M3, M5, M7: how they start and update''. M8 dùng lambda sao của k cố định, cùng các khối bước và cùng thiết lập như M7. Hơn nữa, code cấp cho mỗi trạm một luồng số ngẫu nhiên riêng, khởi tạo từ seed, k và trạm, nên M7 và M8 ở cùng một trạm rút đúng cùng các cửa sổ. M8 so với M5 khác hai thứ: có chạy bước tối ưu hay không, và lực kéo hữu hạn hay không; nên nó không phải một contrast thuần về lambda. Và M5 không phải một lần chạy với lambda vô cùng; nó là đối chứng đóng băng.}
+\end{frame}
+
+% ================================================================ C. LAMBDA SELECTION
+% ---------------------------------------------------------------- C1 Why not by intuition; pipeline (4.19, 4.20)
+\setdeckpart{Choosing $\lambda$}
+\shortref{Thesis \S4.4, Alg.~4.1, Table~4.2; code: coldstart\_e2e.py (select\_by\_bracket), coldstart\_lock.py}
+\begin{frame}{$\lambda$ needs a fixed, data-driven rule}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.43\textwidth}
+\small\key{Reasons}\par\smallskip
+\begin{tikzpicture}[c/.style={pfourc,text width=5.0cm,minimum height=0.85cm,fill=Accent!8},node distance=0.2cm]
+  \node[c] (a) {no natural unit (see ``Larger $\lambda$: closer weights, higher error'')};
+  \node[c,below=of a] (b) {test stations may not be looked at};
+  \node[c,below=of b] (c) {several $\lambda$ give almost the same development error; the lowest may win by noise};
+  \node[c,below=of c] (d) {UrbanEV, $k=4$: three seeds chose $10^{3}$, $10^{5}$, $10^{2.25}$};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.54\textwidth}
+\small\key{Pipeline} (Algorithm 4.1)\par\smallskip
+\centering
+\begin{tikzpicture}[s/.style={pfourc,text width=5.6cm,minimum height=0.5cm,fill=ResultBlue!60},node distance=0.16cm]
+  \node[s,fill=HeaderBlue!60] (a) {for each dataset $\times$ 3 development seeds $\times$ 7 values of $k$};
+  \node[s,below=of a] (b) {\textbf{Step 1} bracket the useful range of $\lambda$};
+  \node[s,below=of b] (c) {\textbf{Step 2} logarithmic grid inside it};
+  \node[s,below=of c] (d) {\textbf{Step 3} one-standard-error rule $\Rightarrow\lambda^*(\text{seed},k)$};
+  \node[s,below=of d,fill=HeaderBlue!60] (e) {middle of the 3 seeds $\Rightarrow\lambda^*(k)$, locked before Final; used by M8, M9, M8$'$};
+  \foreach \u/\v in {a/b,b/c,c/d,d/e} \draw[flowarr] (\u) -- (\v);
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.1cm}
+{\scriptsize\color{Ash}CHARGED: chosen on the five cities other than Shenzhen; CHARGED-SZH uses the same $\lambda^*(k)$.\par}
+\speak{Lambda quyết định model dựa vào source bao nhiêu, nên không thể chọn theo cảm tính. Bốn lý do. Một, như vừa thấy, lambda không có đơn vị tự nhiên. Hai, không được nhìn trạm test, theo nguyên tắc Mạnh Hùng đã trình bày. Ba, mục 4.4: với vài trăm trạm development, nhiều giá trị lambda cho sai số gần như nhau, nên giá trị thấp nhất có thể thắng chỉ nhờ nhiễu. Bốn, bằng chứng thực: trên UrbanEV với k bằng 4, ba seed development chọn ra 10 mũ 3, 10 mũ 5 và 10 mũ 2,25, cách nhau gần ba bậc. Vì vậy luận văn dùng một quy trình cố định, thuật toán 4.1, chạy riêng cho từng dataset, từng seed trong ba seed development và từng k trong bảy k. Bước 1 khoanh vùng lambda có tác dụng; bước 2 đặt lưới logarit trong vùng đó; bước 3 dùng quy tắc một sai số chuẩn để ra lambda sao cho một seed và một k; rồi lấy giá trị ở giữa của ba seed làm lambda sao của k; giá trị đó được khóa trước Final và dùng cho các phương pháp L2-SP em trình bày ở phần sau. Với CHARGED, lambda chọn trên trạm development của năm thành phố không gồm Thâm Quyến, và Thâm Quyến dùng cùng giá trị đó.}
+\end{frame}
+
+% ---------------------------------------------------------------- C2 Step 1: bracketing rule and its status (4.21, 4.22, 4.23, 4.24)
+\shortref{Thesis \S4.4 Step 1, Eq.~(4.4); Press et al.\ (2007); code: evaluate.py (bracket\_decades)}
+\begin{frame}{Step 1: bracket the useful range of $\lambda$}
+\centering
+\vspace{-0.55cm}
+\[
+j_{\mathrm{lo}}=\max\{j:\ \mathrm{CI}_{95}(\Delta_{10^j,\mathrm{M7}})\ni 0\},\qquad
+j_{\mathrm{hi}}=\min\{j:\ \mathrm{CI}_{95}(\Delta_{10^j,\mathrm{M5}})\ni 0\}
+\]
+\vspace{-0.3cm}
+\begin{tikzpicture}
+  \fill[Rule!40] (0,0) rectangle (3.6,0.36); \fill[HeaderBlue!50] (3.6,0) rectangle (8.0,0.36); \fill[Accent!18] (8.0,0) rectangle (11.6,0.36);
+  \node[font=\footnotesize,text=DeepBlue] at (1.8,0.18) {evaluated, then excluded};
+  \node[font=\footnotesize\bfseries] at (5.8,0.18) {searched in Steps 2--3};
+  \node[font=\footnotesize,text=Accent] at (9.8,0.18) {CI vs M5 contains 0};
+  \draw[DeepBlue,line width=1.2pt] (3.6,-0.1) -- (3.6,0.46); \node[font=\footnotesize,text=DeepBlue,above] at (3.6,0.42) {lower end $10^{j_{\mathrm{lo}}}$};
+  \draw[Accent,line width=1.2pt] (8.0,-0.1) -- (8.0,0.46); \node[font=\footnotesize,text=Accent,above] at (8.0,0.42) {upper end $10^{j_{\mathrm{hi}}}$};
+  \node[font=\scriptsize,text=Ash,anchor=north] at (5.8,-0.12) {schematic: $\lambda$ grows to the right};
+\end{tikzpicture}
+
+\vspace{0.05cm}
+{\footnotesize $\Delta_{A,B}$: median over stations of $\log(\mathrm{MAE}_A/\mathrm{MAE}_B)$. Search $10^{-4}..10^{3}$, widened by one decade (at most 3 times) where an end is missing.\par}
+\vspace{0.1cm}
+\pfourpair[1.55cm]{Accent!8}{\textbf{``CI contains 0'' $\ne$ equivalent.} No difference was detected by a 95\% sign-test interval on these stations (see ``Four limits on reading the RQ1 results''). A $\lambda$ that clearly beats M7 excludes 0, so it can never be $j_{\mathrm{lo}}$.}{Accent!8}{\textbf{A heuristic of the team.} Widening until both ends are found is borrowed from bracketing a minimum (Press et al., 2007); the CI criterion is not from that source; no guarantee of keeping the best $\lambda$.}
+\speak{Bước 1, khoanh vùng. Lambda rất nhỏ thì L2-SP như fine-tune thường, rất lớn thì như đóng băng; chỉ vùng giữa đáng tìm. Công thức 4.4 định nghĩa hai đầu. Delta là trung vị trên trạm development của log tỉ số MAE, CI là khoảng tin cậy sign test 95 phần trăm. Đầu dưới là lũy thừa của 10 lớn nhất mà khoảng tin cậy so với M7 còn chứa 0; đầu trên là lũy thừa nhỏ nhất mà khoảng tin cậy so với M5 chứa 0. Theo hàm bracket\_decades: thử 10 mũ trừ 4 đến 10 mũ 3; phía nào chưa có đầu mút thì mở rộng thêm một bậc, tối đa ba lần; vẫn không thấy thì dùng giá trị ngoài cùng đã thử. Hai điểm về cơ sở thống kê. Một, khoảng chứa 0 chỉ là chưa phát hiện được khác biệt trên các trạm này, không phải bằng chứng tương đương; và một lambda thắng M7 rõ ràng thì khoảng không chứa 0, nên không bao giờ là đầu dưới. Hai, đây là heuristic của nhóm: ý tưởng mở rộng vùng đến khi kẹp được hai đầu mượn từ bracketing một cực tiểu trong Numerical Recipes, Press 2007; tiêu chí khoảng tin cậy do nhóm đặt. Slide sau là một trường hợp thật.}
+\end{frame}
+
+% ---------------------------------------------------------------- C3 Bracketing on real data (4.22, 4.23, 4.24)
+\shortref{Run coldstart-20261209T051053Z-a6b5b71-s1-k7 (UrbanEV dev., seed 1, $k=7$)}
+\begin{frame}{Bracketing can drop better candidates}
+\centering
+\vspace{-0.4cm}
+\includegraphics[width=5.3in]{Images/p4-bracket-real.pdf}\par
+\vspace{-0.1cm}
+{\scriptsize\color{Ash}285 development stations; run coldstart-20261209T051053Z-a6b5b71-s1-k7. Start $10^{-4}$--$10^{3}$; $10^{4}$, $10^{5}$ added by two extensions. $10^{1}$ is the largest value with 0 in its interval ($10^{-4}$, $10^{-3}$, $10^{0}$ too). Values below $j_{\mathrm{lo}}$ were evaluated in Step 1, then \textbf{excluded} from the grid and the one-SE rule.\par}
+\speak{Đây là bước 1 trên dữ liệu thật: lần chạy development UrbanEV, seed 1, k bằng 7, 285 trạm; số liệu từ file station\_mae và manifest của lần chạy. Mỗi điểm là một lũy thừa của 10, thanh là khoảng tin cậy sign test 95 phần trăm, điểm đặc là khoảng chứa 0. Hình trái so với M7: khoảng chứa 0 ở 10 mũ trừ 4, trừ 3, 10 mũ 0 và 10 mũ 1; lấy giá trị lớn nhất nên đầu dưới j-lo bằng 1. Hình phải so với M5: khoảng chỉ chứa 0 ở 10 mũ 5, nên j-hi bằng 5; vùng xuất phát chỉ đến 10 mũ 3 nên code mở rộng hai lần, thêm 10 mũ 4 và 10 mũ 5. Lưới của bước 2 chạy từ 10 đến 10 mũ 5. Hãy nhìn điểm rỗng ở 10 mũ trừ 1: trạm trung vị tốt hơn M7 0,68 phần trăm, khoảng không chứa 0. Giá trị này đã được chạy và đánh giá ở bước 1, nhưng nằm dưới đầu dưới nên bị loại khỏi lưới và khỏi quy tắc một SE: không phải chưa từng thử, mà là đã đánh giá rồi loại. Ngoài ra đầu trên không phải lúc nào cũng tìm được; em nhắc ở slide về các lựa chọn và giới hạn của quy trình.}
+\end{frame}
+
+% ---------------------------------------------------------------- C4 Step 2: log grid, range and density (4.25, 4.26)
+\shortref{Thesis \S4.4 Step 2, Eq.~(4.5), App.~B; code: evaluate.py (log\_grid)}
+\begin{frame}{Step 2: a log grid inside the bracket}
+\centering
+\vspace{-0.3cm}
+\[
+\Lambda=\big\{10^{\,j_{\mathrm{lo}}+i/4}\ :\ i=0,1,\dots,4(j_{\mathrm{hi}}-j_{\mathrm{lo}})\big\}
+\]
+\vspace{-0.2cm}
+\begin{tikzpicture}[x=0.68cm]
+  \draw[Ash,line width=.6pt] (0,0) -- (16,0);
+  \foreach \i in {0,...,16} {\fill[DeepBlue] (\i,0) circle (1.8pt);}
+  \foreach \i/\l in {0/10,4/100,8/{10^{3}},12/{10^{4}},16/{10^{5}}} {\node[font=\footnotesize,below] at (\i,-0.08) {$\l$};}
+  \node[font=\scriptsize,text=Ash,above] at (1,0.06) {17.8}; \node[font=\scriptsize,text=Ash,above] at (2,0.06) {31.6}; \node[font=\scriptsize,text=Ash,above] at (3,0.06) {56.2};
+  \node[font=\footnotesize,anchor=west] at (16.4,0) {17 values};
+\end{tikzpicture}\par
+{\scriptsize\color{Ash}The real case of ``Bracketing can drop better candidates'': $j_{\mathrm{lo}}=1$, $j_{\mathrm{hi}}=5$.\par}
+\vspace{0.25cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\small\key{Why logarithmic}\par\smallskip
+\footnotesize the effect of $\lambda$ depends on its order of magnitude: $0.01\to0.1$ can matter as much as $10\to100$ (thesis \S4.4). In the real case the distance to the source falls about 3$\times$ per decade from $10^{-1}$ on.\par
+\end{column}
+\begin{column}{0.48\textwidth}
+\small\key{Basis of range and density}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.42\linewidth}|>{\raggedright\arraybackslash}p{0.46\linewidth}|}
+\hline
+4 points per decade & compute budget (App.~B)\\\hline
+start $10^{-4}$--$10^{3}$, 3 extensions & compute budget; reached $10^{-5}$--$10^{6}$ (UrbanEV $10^{-4}$--$10^{6}$)\\\hline
+\rowcolor{Accent!8}denser grid & \textbf{not checked} (App.~B)\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{Bước 2: trong vùng vừa khoanh, lambda được tìm trên lưới logarit với bốn giá trị mỗi bậc 10, công thức 4.5. Trong trường hợp thật ở slide bracketing, j-lo bằng 1 và j-hi bằng 5, nên lưới gồm 17 giá trị: 10; 17,8; 31,6; 56,2; 100; và cứ thế đến 10 mũ 5. Vì sao logarit: theo mục 4.4, tác dụng của lambda phụ thuộc bậc độ lớn, đi từ 0,01 lên 0,1 có thể quan trọng như đi từ 10 lên 100; hình về ý nghĩa lambda cũng cho thấy từ 10 mũ trừ 1 trở lên khoảng cách tới source giảm khoảng ba lần mỗi bậc. Còn cơ sở của phạm vi và mật độ, em nói thẳng: phụ lục B ghi bốn điểm mỗi bậc, vùng xuất phát 10 mũ trừ 4 đến 10 mũ 3 và tối đa ba lần mở rộng là do ngân sách tính toán, và trong thực tế vùng tìm kiếm trải từ 10 mũ trừ 5 đến 10 mũ 6 (UrbanEV từ 10 mũ trừ 4). Luận văn ghi rõ là không kiểm tra lưới dày hơn.}
+\end{frame}
+
+% ---------------------------------------------------------------- C5 Step 3: one-SE rule + hypothetical example (4.27, 4.28)
+\shortref{Thesis \S4.4 Step 3, Eq.~(4.6); Hastie et al.\ (2009) \S7.10; code: evaluate.py (one\_se\_lambda)}
+\begin{frame}{Step 3: one SE picks the largest $\lambda$}
+\centering
+\vspace{-0.5cm}
+\[
+\lambda^*=\max\big\{\lambda\in\Lambda:\ \bar E(\lambda)\le \bar E(\lambda_{\mathrm{best}})+\mathrm{SE}(\lambda_{\mathrm{best}})\big\},
+\qquad \lambda_{\mathrm{best}}=\arg\min_{\lambda\in\Lambda}\bar E(\lambda)
+\]
+\vspace{-0.25cm}
+{\scriptsize\color{Ash}$\bar E(\lambda)$: mean over development stations of $\log(\mathrm{MAE}_\lambda/\mathrm{MAE}_{\mathrm{M1}})$; SE: sample SD$/\sqrt{n}$ at $\lambda_{\mathrm{best}}$ (code).\par}
+\vspace{0.1cm}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\centering
+\pfourillu\par\smallskip
+\footnotesize\setlength{\tabcolsep}{7pt}\renewcommand{\arraystretch}{1.05}
+\begin{evidencetable}{|r|c|c|}
+\hline
+\rowcolor{HeaderBlue}$\lambda$ & $\bar E(\lambda)$ & $\le-0.320$?\\\hline
+0.01 & $-0.330$ & yes\\\hline
+0.1 & $\mathbf{-0.345}$ (best) & yes\\\hline
+1 & $-0.337$ & yes\\\hline
+\rowcolor{ResultBlue}10 & $-0.322$ & \textbf{yes: $\lambda^*$}\\\hline
+100 & $-0.280$ & no\\\hline
+\end{evidencetable}\par\smallskip
+{\footnotesize SE $0.025$: $-0.345+0.025=-0.320$}
+\end{column}
+\begin{column}{0.54\textwidth}
+\small
+\key{Picks $\lambda=10$, not the best 0.1}: the largest $\lambda$ under the threshold.\par\medskip
+\footnotesize
+\textbf{Expected benefit:} a choice less driven by noise, with a stronger pull towards the source. It does not guarantee that the weights end closest to the source.\par\smallskip
+\textbf{Risk:} a penalty stronger than the best (here $100\times$); if the error rises fast beyond the best, accuracy is lost.\par\smallskip
+\pfourbox[Accent!8]{\footnotesize A \textbf{selection rule} (Hastie et al., 2009), not an equivalence test: values within 1 SE are not shown to be equal.}
+\end{column}
+\end{columns}
+\speak{Bước 3 là quy tắc một sai số chuẩn của Hastie 2009, công thức 4.6. E-bar của lambda là trung bình trên trạm development của log sai số tương đối so với naive theo ngày; SE là độ lệch chuẩn mẫu chia căn n tại giá trị tốt nhất. Quy tắc: lấy lambda lớn nhất mà E-bar không vượt quá giá trị tốt nhất cộng một SE. Ví dụ giả định, không phải số liệu thực nghiệm: tốt nhất là 0,1 với trừ 0,345; SE 0,025, ngưỡng trừ 0,320. Các giá trị 0,01, 0,1, 1 và 10 đều dưới ngưỡng, 100 thì không; quy tắc chọn giá trị lớn nhất dưới ngưỡng, lambda bằng 10, không phải 0,1. Lợi ích mong đợi: lựa chọn ít phụ thuộc nhiễu hơn, với lực kéo về source mạnh hơn; nhưng quy tắc chọn hệ số penalty lớn nhất trong ngưỡng, chứ không bảo đảm trọng số cuối gần source nhất. Rủi ro: penalty mạnh hơn mức tốt nhất, ở đây gấp 100 lần; nếu sai số tăng nhanh ở phía lambda lớn thì mất độ chính xác. Đây là quy tắc chọn model, không phải kiểm định tương đương.}
+\end{frame}
+
+% ---------------------------------------------------------------- C6 The whole selection on one real case (4.28 real)
+\shortref{Run coldstart-20261209T051053Z-a6b5b71-s1-k7; code: evaluate.py (one\_se\_lambda); Table~4.2}
+\begin{frame}{The whole selection on one real case}
+\centering
+\vspace{-0.4cm}
+\includegraphics[width=5.3in]{Images/p4-dev-case.pdf}\par
+\vspace{-0.1cm}
+{\scriptsize\color{Ash}Plot: geo-mean $=\exp(\bar E)$; 285 development stations. Best in grid $\lambda=10$: $\bar E=-0.2956$, SE $0.0288$, threshold $-0.2668$. $10^{2.25}=177.8$: $-0.2692$ (kept); $10^{2.5}=316.2$: $-0.2659$ (above). $\lambda^*=10^{2.25}$ as in Table 4.2. Not in the grid: $10^{-4}$, $\bar E=-0.3532$.\par}
+\speak{Toàn bộ quy trình trên cùng trường hợp thật, UrbanEV development, seed 1, k bằng 7. Trục ngang là lambda, trục dọc là sai số tương đối trung bình hình học trên 285 trạm, tức exp của E-bar. Chấm rỗng là các lũy thừa đã thử ở bước 1; vùng tô xanh là lưới bước 2 từ 10 đến 10 mũ 5. Trong lưới, giá trị tốt nhất là 10, ngôi sao, với E-bar bằng trừ 0,2956; SE bằng 0,0288; ngưỡng là trừ 0,2668, đường chấm. Giá trị lớn nhất còn dưới ngưỡng là 10 mũ 2,25, tức 177,8, với trừ 0,2692; giá trị kế tiếp 316,2 có trừ 0,2659, vượt ngưỡng. Vậy lambda sao bằng 10 mũ 2,25, đúng bảng 4.2 cho seed 1, k bằng 7; Nhưng nhìn bên trái hình: các giá trị 10 mũ trừ 4 đến 10 mũ trừ 2 có sai số gần như M7, 0,702 đến 0,704, tốt hơn nhiều so với 0,764 của giá trị được chọn; chúng có được chạy ở bước 1 nhưng không nằm trong lưới, nên một sai số chuẩn không thể cứu chúng.}
+\end{frame}
+
+% ---------------------------------------------------------------- C7 Three seeds, selected values, comments (4.29, 4.30, 4.31)
+\shortref{Thesis \S4.4 (Values chosen), Table~4.2, Alg.~4.1; code: coldstart\_lock.py (geometric median)}
+\begin{frame}{Three seeds, one $\lambda^*(k)$ per dataset}
+\centering
+\vspace{-0.45cm}
+\includegraphics[width=5.3in]{Images/p4-lambda-seeds.pdf}\par
+\vspace{-0.1cm}
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4.5pt}
+\begin{evidencetable}{|l|c|c|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}fixed $\log_{10}\lambda^*(k)$ & $k=1$ & 2 & 4 & 7 & 14 & 28 & 56\\\hline
+UrbanEV & 2 & 2 & 3 & 2.25 & 1 & $-0.25$ & $-0.25$\\\hline
+CHARGED (five cities) & 0 & $-0.5$ & $-0.5$ & $-0.5$ & $-0.5$ & $-0.75$ & $-0.25$\\\hline
+\end{evidencetable}\par
+{\scriptsize Middle of 3 seeds, e.g.\ UrbanEV $k=4$: $\{10^{3},10^{5},10^{2.25}\}\to10^{3}$. Datasets differ by 0--3.5 decades; not monotone in $k$.\par}
+\speak{Mỗi k có ba seed development nên có ba giá trị; giá trị dùng ở Final là trung vị hình học, với ba số là số ở giữa, theo coldstart\_lock. Ví dụ UrbanEV, k bằng 4: 10 mũ 3, 10 mũ 5 và 10 mũ 2,25, lấy 10 mũ 3. Hình: điểm rỗng là từng seed, đường đậm là giá trị cố định, bảng 4.2. Một, trên UrbanEV với k đến 14, giá trị chọn là 10 mũ 1 đến 10 mũ 3, tức gần vùng đóng băng; từ k bằng 28 còn 10 mũ trừ 0,25. Hai, trên CHARGED giá trị yếu đến vừa, từ 10 mũ trừ 0,75 đến 10 mũ 0. Ba, hai dataset cách nhau từ 0 đến 3,5 bậc, lớn nhất ở k bằng 4, và đường không đơn điệu theo k. Bốn, từng seed dao động rất rộng, đến 10 mũ 5 trên UrbanEV, cho thấy sai số development gần như phẳng trên một khoảng lambda rộng. Lý do UrbanEV ra giá trị lớn chính là trường hợp vừa xem: bước 1 coi mọi giá trị đến 10 mũ 0, 10 mũ 1 hoặc 10 mũ 2 là chưa phân biệt được với M7, nên lưới bắt đầu ở đó. Hai dataset còn khác backbone, nên không có một lịch chung.}
+\end{frame}
+
+% ================================================================ D. FIXED AND ADAPTIVE RETENTION
+% ---------------------------------------------------------------- D1 M8, limits of fixed lambda, why adaptive (4.32, 4.33, 4.34)
+\setdeckpart{Fixed and adaptive}
+\shortref{Thesis \S4.4 (The adaptive schedule), \S2.3.2, Tables~4.1--4.2; Bishop (2006)}
+\begin{frame}{M8: one $\lambda$ for the whole replay}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\small\key{M8, UrbanEV, $k=7$}: $\lambda=10^{2.25}$ on every day\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}evaluation day $\tau$ & 0 & 21 & 30 & 89\\\hline
+days of data $n=k+\tau$ & 7 & 28 & 37 & 96\\\hline
+M8: $\log_{10}\lambda$ & 2.25 & 2.25 & 2.25 & 2.25\\\hline
+dev.\ choice for $n$ days & 2.25 & $-0.25$ & -- & --\\\hline
+\end{evidencetable}\par
+\vspace{0.2cm}
+\small\key{Limits of a fixed $\lambda$}\par\smallskip
+\footnotesize
+$\bullet$ chosen for $k$ days, applied while the data grow to $k+89$\\
+$\bullet$ at $n=28$ the development choice is $316\times$ smaller\\
+$\bullet$ an average loss keeps the penalty weight fixed
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\key{Why study an adaptive $\lambda$}\par\smallskip
+\begin{tikzpicture}[c/.style={pfourc,text width=5.3cm,minimum height=1.45cm}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{data grow}: a $k=7$ station has 37 days after one month};
+  \node[c,fill=ResultBlue!60] at (0,-1.6) {\textbf{prior argument}: more data, lean less on the source (suggested, not proven)};
+  \node[c,fill=ResultBlue!60] at (0,-3.2) {\textbf{development curve}: UrbanEV falls from $10^{2}$--$10^{3}$ to $10^{-0.25}$ at 28 days; CHARGED much flatter};
+\end{tikzpicture}\par
+
+\end{column}
+\end{columns}
+\speak{M8 là L2-SP cố định: một giá trị lambda sao của k cho cả quá trình replay. Ví dụ UrbanEV, k bằng 7: lambda bằng 10 mũ 2,25 ở mọi ngày. Nhưng trạm vẫn thu thêm dữ liệu: ngày đánh giá 21 nó có 28 ngày, ngày 30 có 37 ngày, ngày cuối có 96 ngày. Hàng cuối của bảng là giá trị mà chính quy trình development đã chọn cho một trạm có n ngày: với 28 ngày là 10 mũ trừ 0,25. Đó là hạn chế tiềm ẩn của lambda cố định: giá trị được chọn cho k ngày nhưng áp dụng khi dữ liệu tăng tới k cộng 89; ở 28 ngày giá trị development nhỏ hơn 316 lần; và vì loss là trung bình, trọng lượng penalty không tự giảm. Vì sao nghiên cứu lambda thích nghi, ba lý do theo mục 4.4: dữ liệu tăng dần; lập luận prior gợi ý dựa ít hơn vào source khi có nhiều dữ liệu, chỉ là gợi ý; và đường development của UrbanEV giảm từ 10 mũ 2 đến 10 mũ 3 xuống 10 mũ trừ 0,25 ở 28 ngày, còn CHARGED phẳng hơn nhiều.}
+\end{frame}
+
+% ---------------------------------------------------------------- D2 k vs n, M9 definition, formula, basis (4.35, 4.36, 4.37, 4.38)
+\shortref{Thesis \S4.4, Eq.~(4.7), App.~B; code: replay.py (Variant.lam\_at), coldstart\_lock.py}
+\begin{frame}{M9: $\lambda$ follows the days of data}
+\centering
+\vspace{-0.45cm}
+\begin{tikzpicture}[x=0.38cm]
+  \fill[HeaderBlue!60] (0,0) rectangle (7,0.38); \node[font=\footnotesize] at (3.5,0.19) {$k$ initial days};
+  \fill[ResultBlue] (7,0) rectangle (26,0.38); \node[font=\footnotesize] at (16.5,0.19) {evaluation days $\tau=0,1,2,\dots$};
+  \draw[Accent,line width=1.2pt] (7,-0.1) -- (7,0.5); \node[font=\footnotesize,text=Accent,above] at (7,0.5) {$T_0$};
+  \draw[decorate,decoration={brace,mirror,amplitude=3pt},Ash] (0,-0.1) -- (10,-0.1) node[midway,below=3pt,font=\footnotesize,text=Ink] {$n=k+\tau$ days known at day $\tau$};
+  \node[font=\footnotesize,anchor=west] at (26.4,0.19) {M8 uses $k$; M9 uses $n$};
+\end{tikzpicture}\par
+\vspace{0.05cm}
+\small\[
+\log\lambda(n)=\mathrm{interp}\big(\log n;\ \{(\log k_i,\ \log\lambda^*(k_i))\}_{i=1}^{7}\big),\qquad \lambda(n)=\lambda^*(56)\ \text{for } n>56
+\]
+{\footnotesize $(k_i,\lambda^*(k_i))$: the 7 locked values of Table 4.2, joined by straight lines on log--log axes.\par}
+\vspace{0.12cm}
+\pfourbox[HeaderBlue!60]{\footnotesize\textbf{History-dependent, development-calibrated schedule; no error-feedback or station-specific $\lambda$ optimisation during final replay.}}
+\vspace{0.12cm}
+\begin{tikzpicture}[c/.style={pfourc,text width=3.85cm,minimum height=1.45cm,anchor=north west,font=\footnotesize}]
+  \node[pfourh] at (0,0.05) {THESIS};
+  \node[c,fill=ResultBlue!60] at (0,0) {no new constant; a flat curve gives exactly M8};
+  \node[pfourh] at (4.35,0.05) {OUR OBSERVATION};
+  \node[c,fill=HeaderBlue!40] at (4.35,0) {both axes are already log grids; not a reason given in the thesis};
+  \node[pfourh] at (8.7,0.05) {NOT DONE};
+  \node[c,fill=Accent!8] at (8.7,0) {no derivation, no other shape compared: a design choice};
+\end{tikzpicture}
+\speak{Phân biệt hai đại lượng. k là lịch sử khởi đầu, số ngày trạm có tại T0, cố định cho mỗi lần chạy. n là lịch sử tích lũy: ở ngày đánh giá tau, trạm biết n bằng k cộng tau ngày. M8 chỉ dùng k; M9 dùng n. M9 đọc lambda từ đường development tại n, công thức 4.7: nội suy tuyến tính log lambda theo log n giữa bảy điểm k-i và lambda sao của k-i đã khóa ở bảng 4.2; với n lớn hơn 56 giữ giá trị của 56; trong code là hàm lam\_at. Bản chất của M9: một lịch phụ thuộc lịch sử và được hiệu chỉnh trên development; không có phản hồi từ sai số và không tối ưu lambda riêng cho từng trạm lúc replay Final. Ba ô bên dưới trả lời vì sao log-log. Luận văn nêu: không thêm hằng số mới, đường phẳng thì M9 trùng M8, và không giả định lambda giảm theo k. Quan sát của nhóm, không phải lý do trong luận văn: cả hai trục vốn là lưới logarit. Không làm: không suy dẫn dạng log-log, không so với hình dạng khác như tuyến tính theo n hay tỉ lệ 1 chia n.}
+\end{frame}
+
+% ---------------------------------------------------------------- D3 Worked example (4.39)
+\shortref{Thesis \S4.4, Eq.~(4.7), Table~4.2; code: replay.py (lam\_at)}
+\begin{frame}{Worked example: $\lambda$ at $n=10$ days}
+\centering
+\vspace{-0.2cm}
+{\small UrbanEV, a station with $k=7$: after $\tau=3$ evaluation days it has $n=10$ days; schedule computed from Table 4.2.\par}
+\vspace{0.15cm}
+\footnotesize\setlength{\tabcolsep}{6pt}\renewcommand{\arraystretch}{1.0}
+\begin{evidencetable}{|l|c|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}evaluation day $\tau$ & 0 & 3 & 7 & 13 & 21 & 30\\\hline
+days of data $n=7+\tau$ & 7 & \textbf{10} & 14 & \textbf{20} & 28 & 37\\\hline
+M8: $\log_{10}\lambda$ & 2.25 & 2.25 & 2.25 & 2.25 & 2.25 & 2.25\\\hline
+\rowcolor{ResultBlue}M9: $\log_{10}\lambda(n)$ & 2.25 & \textbf{1.607} & 1 & \textbf{0.357} & $-0.25$ & $-0.25$\\\hline
+\end{evidencetable}\par
+\vspace{0.35cm}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\small
+\key{$n=10$}, between $k=7$ ($2.25$) and $k=14$ ($1$):\par\smallskip
+$t=\dfrac{\log_{10}10-\log_{10}7}{\log_{10}14-\log_{10}7}=\dfrac{1-0.8451}{0.3010}=0.5146$\par\smallskip
+$\log_{10}\lambda(10)=2.25+0.5146\,(1-2.25)=1.607$, $\lambda(10)\approx\mathbf{40.4}$
+\end{column}
+\begin{column}{0.41\textwidth}
+\small
+\key{After one month} ($n=37$):\par\smallskip
+$\dfrac{\lambda_{\mathrm{M8}}}{\lambda_{\mathrm{M9}}}=\dfrac{10^{2.25}}{10^{-0.25}}=10^{2.5}\approx\mathbf{316}$\par\smallskip
+{\footnotesize a ratio of $\lambda$ \emph{coefficients}, not of penalty values: $\lVert\theta-\theta_{\mathrm{src}}\rVert^2$ differs between M8 and M9}
+\end{column}
+\end{columns}
+\pfourleg{$n=20$: same $t$ between 14 and 28: $1+0.5146\,(-0.25-1)=0.357$, $\lambda\approx2.27$. From $n=28$ on: $10^{-0.25}$ (28 and 56 share the value).}
+\speak{Ví dụ tính, trạm UrbanEV bắt đầu với k bằng 7. M8 dùng 10 mũ 2,25, khoảng 177,8, suốt quá trình. M9 ở ngày đầu cũng là 10 mũ 2,25 vì n bằng 7 trùng một điểm lưới. Sau 3 ngày đánh giá, trạm có 10 ngày, nằm giữa hai điểm 7 và 14, nên phải nội suy. Tỉ lệ t bằng log 10 trừ log 7, chia log 14 trừ log 7: 1 trừ 0,8451, chia 0,3010, bằng 0,5146. Log lambda bằng 2,25 cộng 0,5146 nhân hiệu 1 trừ 2,25, ra 1,607, tức lambda khoảng 40,4. Tương tự, ở 20 ngày, nằm giữa 14 và 28 với cùng t vì 20 chia 14 bằng 10 chia 7, log lambda bằng 0,357, lambda khoảng 2,27. Từ 28 ngày trở đi lambda là 10 mũ trừ 0,25, vì hai điểm 28 và 56 có cùng giá trị. Sau một tháng, n bằng 37, tỉ số lambda của M8 trên M9 là 10 mũ 2,25 chia 10 mũ trừ 0,25, bằng 10 mũ 2,5, khoảng 316 lần. Đây là tỉ số của hệ số lambda, không phải tỉ số giá trị penalty, vì khoảng cách trọng số tới source của M8 và M9 khác nhau.}
+\end{frame}
+
+% ---------------------------------------------------------------- D4 Schedules of M7, M8, M9 (4.40)
+\shortref{Thesis Eq.~(4.7), Tables~4.1--4.2; code: replay.py (lam\_at at $k+\tau$ each day)}
+\begin{frame}{$\lambda$ schedules: M9 can rise, then fall}
+\centering
+\vspace{-0.45cm}
+\includegraphics[width=5.1in]{Images/p4-schedules.pdf}\par
+\vspace{-0.05cm}
+{\scriptsize\color{Ash}M7: $\lambda=0$ on every day (not drawable on a log axis). M8: flat at $\lambda^*(k)$ (dashed). M9, UrbanEV $k=7$: falls to $10^{-0.25}$ by day 21; $k=1$: \textbf{rises} to $10^{3}$ at $n=4$, then falls. M9, CHARGED: between $10^{-0.75}$ and $10^{0}$, close to M8.\par}
+\speak{So sánh lịch lambda của ba phương pháp theo ngày đánh giá, trục dọc là log 10 của lambda được dùng. M7 có lambda bằng 0 mọi ngày nên không vẽ được trên trục log. M8 là các đường nét đứt nằm ngang. M9 là đường liền, tính bằng đúng công thức của lam\_at tại k cộng tau. Trên UrbanEV với k bằng 7, đường đậm, M9 giảm từ 10 mũ 2,25 xuống 10 mũ trừ 0,25 ở ngày 21 rồi giữ nguyên. Với k bằng 1, đường nhạt, M9 không giảm ngay mà tăng lên 10 mũ 3 khi trạm có 4 ngày, vì giá trị development ở k bằng 4 là lớn nhất, rồi mới giảm; tức lịch không đơn điệu, đúng như luận văn nói là không giả định lambda giảm. Vậy M9 có thể tăng hoặc giảm lambda. Trên CHARGED, mọi đường nằm trong khoảng 10 mũ trừ 0,75 đến 10 mũ 0, nên M9 rất gần M8.}
+\end{frame}
+
+% ---------------------------------------------------------------- D5 Adaptive training pipeline (4.41)
+\shortref{Thesis \S4.3, Alg.~4.2, Table~4.3; code: replay.py (replay\_neural, \_train)}
+\begin{frame}{The daily replay with adaptive $\lambda$}
+\centering
+\begin{tikzpicture}[s/.style={pfourc,align=center,font=\small,text width=2.1cm,minimum height=1.35cm}]
+  \node[s,fill=HeaderBlue!60] (z) at (-2.75,0) {copy $\theta\gets\theta_{\mathrm{src}}$\\{\footnotesize scale $c_s$ from $k$ days}};
+  \node[s,fill=ResultBlue!60] (a) at (0,0) {$n\gets k+\tau$};
+  \node[s,fill=Accent!10,draw=Accent] (b) at (2.75,0) {set $\lambda$\\{\footnotesize M7: 0; M8: $\lambda^*(k)$; M9: $\lambda(n)$}};
+  \node[s,fill=ResultBlue!60] (c) at (5.5,0) {train one block\\{\footnotesize minimise Eq.~(4.2)}};
+  \node[s,fill=ResultBlue!60] (d) at (8.25,0) {forecast day $\tau$\\{\footnotesize reveal, score, add the day}};
+  \draw[flowarr] (z) -- (a); \draw[flowarr] (a) -- (b); \draw[flowarr] (b) -- (c); \draw[flowarr] (c) -- (d);
+  \draw[flowarr] (d.south) -- ++(0,-0.45) -| node[pos=0.25,below,font=\footnotesize,text=Ash]{next day: $\tau\gets\tau+1$} (a.south);
+\end{tikzpicture}
+
+\vspace{0.45cm}
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.27\textwidth}|>{\raggedright\arraybackslash}p{0.6\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{shared by M7, M8, M9} & \textbf{value}\\\hline
+blocks & initial block on the first day with a window, then a daily block (see ``Initial training, then daily updates'')\\\hline
+optimiser & Adam, state kept across days; 128 windows per step\\\hline
+windows & the same draws per station (stream seeded by seed, $k$, station)\\\hline
+\rowcolor{ResultBlue}only difference & the $\lambda$ set before each day's block\\\hline
+\end{evidencetable}
+\speak{Đây là thuật toán 4.2, vòng replay hằng ngày khi có lambda thích nghi. Đầu tiên chép trọng số source và tính hệ số scale từ k ngày. Mỗi ngày đánh giá tau: tính n bằng k cộng tau; đặt lambda, bằng 0 cho M7, lambda sao của k cho M8, lambda của n cho M9; train một khối bước bằng cách cực tiểu loss 4.2; rồi dự báo 24 giờ của ngày tau, mở giá trị thật, chấm điểm, thêm ngày đó vào dữ liệu và sang ngày sau. Trong code, replay\_neural gọi lam\_at với k cộng chỉ số ngày ngay trước khối train của ngày đó. Các phần dùng chung đã được Đức Hùng trình bày: khối khởi đầu ở ngày đầu tiên có cửa sổ, sau đó khối hằng ngày; Adam giữ trạng thái qua các ngày; 128 cửa sổ mỗi bước; và cùng luồng ngẫu nhiên cho mỗi trạm nên ba phương pháp rút cùng cửa sổ. Khác biệt duy nhất giữa M7, M8 và M9 là giá trị lambda đặt trước khối train mỗi ngày.}
+\end{frame}
+
+% ---------------------------------------------------------------- D6 M8' and M10 definitions (4.42, 4.43)
+\shortref{Thesis \S4.1, \S4.5, \S5.5; code: coldstart\_e2e.py, evaluate.py (oracle\_choice)}
+\begin{frame}{Two reference methods: M8$'$ and M10}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.485\textwidth}
+\small\key{M8$'$: $\lambda$ from the other dataset}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.24\linewidth}|>{\raggedright\arraybackslash}p{0.66\linewidth}|}
+\hline
+rule & as M8, with $\lambda^*(k)$ of the other dataset; no re-tuning\\\hline
+on CHARGED & UrbanEV values ($10^{-0.25}$ to $10^{3}$)\\\hline
+on UrbanEV & CHARGED values from \textbf{two} of the three seeds: $10^{-0.125}$ at $k=1$, 14 (three seeds: $10^{0}$, $10^{-0.5}$)\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+\begin{tikzpicture}\node[pfourc,fill=Accent!8,text width=6.3cm,minimum height=2.0cm,anchor=north west,font=\footnotesize]{\textbf{Scope.} DLinear (7{,}944 weights) vs GRU (62{,}552): M8$'$ asks whether $\lambda$ \emph{carried over between two setups}, not a dataset effect.};\end{tikzpicture}
+\end{column}
+\begin{column}{0.485\textwidth}
+\small\key{M10: oracle $\lambda$}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.24\linewidth}|>{\raggedright\arraybackslash}p{0.66\linewidth}|}
+\hline
+rule & per seed and $k$: the candidate with the lowest mean $\log(\mathrm{MAE}/\mathrm{MAE}_{\mathrm{M1}})$ on the \textbf{Final test} stations\\\hline
+candidates & one per decade + M8: UrbanEV 9 ($10^{-2}$--$10^{6}$), CHARGED 12 ($10^{-5}$--$10^{6}$)\\\hline
+SZH & chosen on the five-city pool\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+\begin{tikzpicture}\node[pfourc,fill=Accent!8,text width=6.3cm,minimum height=2.0cm,anchor=north west,font=\footnotesize]{\textbf{Scope.} Retrospective, not deployable; best only among the values tried ($\lambda=0$ is not a candidate). The M8--M10 gap also depends on the candidates and on this look-ahead.};\end{tikzpicture}
+\end{column}
+\end{columns}
+\speak{Hai phương pháp tham chiếu. M8 phẩy giống M8 nhưng dùng lambda sao của dataset kia, không tune lại. Trên CHARGED nó dùng giá trị UrbanEV, từ 10 mũ trừ 0,25 đến 10 mũ 3. Trên UrbanEV nó dùng giá trị CHARGED từ hai trong ba seed, nên ở k bằng 1 và 14 là 10 mũ trừ 0,125; ba seed cho 10 mũ 0 và 10 mũ trừ 0,5. Phạm vi: UrbanEV dùng DLinear 7.944 trọng số, CHARGED dùng GRU 62.552 trọng số, thiết lập tune khác; nên M8 phẩy chỉ trả lời lambda đã chọn có mang sang được giữa hai thiết lập không, không tách được ảnh hưởng của dataset. M10, oracle: với mỗi seed và k, chọn ứng viên có trung bình log sai số so với naive thấp nhất ngay trên trạm test Final, hàm oracle\_choice. Ứng viên là một giá trị mỗi bậc 10 cộng M8: 9 giá trị cho UrbanEV, 12 cho CHARGED; ở Thâm Quyến oracle chọn trên năm thành phố. Vì nhìn dữ liệu test nên không triển khai được; nó chỉ tốt nhất trong các giá trị đã thử, lambda bằng 0 không phải ứng viên, và khoảng cách M8 tới M10 còn phụ thuộc tập ứng viên.}
+\end{frame}
+
+% ================================================================ E. RQ2 RESULTS
+% ---------------------------------------------------------------- E1 RQ2 contrasts, tested vs descriptive, locked vs retrospective (4.44, 4.45)
+\setdeckpart{RQ2 results}
+\shortref{Thesis \S4.1, \S4.5, \S5.2, \S5.3.2, App.~A; code: coldstart\_analyze.py (CONTRASTS, holm)}
+\begin{frame}{RQ2: tested and descriptive comparisons}
+\centering
+\vspace{-0.3cm}
+\scriptsize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.40\textwidth}|>{\raggedright\arraybackslash}p{0.30\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{contrast} & \textbf{question} & \textbf{evidence}\\\hline
+M8 vs M7 & does the development-chosen penalty beat none? & tested, locked\\\hline
+M8 vs M5 & better than not adapting at all? & tested, locked\\\hline
+M9 vs M8 & does letting $\lambda$ follow $n$ help? & tested, locked\\\hline
+M8$'$ vs M8, M8$'$ vs M7 & does the other dataset's $\lambda$ do better or worse? & tested, locked\\\hline
+\rowcolor{Accent!8}M9 vs M7 & where does the adaptive method stand? & \textbf{descriptive}: geometric means\\\hline
+\rowcolor{Accent!8}M8 vs M10 & how far is M8 from the best tried $\lambda$? & \textbf{descriptive}, retrospective\\\hline
+\rowcolor{Accent!8}$\lambda$ curves & every candidate $\lambda$, on Final & \textbf{descriptive}, retrospective\\\hline
+\end{evidencetable}
+
+\vspace{0.15cm}
+\pfourbox{\footnotesize\textbf{Locked}: fixed before the test stations were run. \textbf{Retrospective}: the test stations are used to choose, so it shows what \emph{could} have happened. \textbf{Holm}: one family per unit, 5 contrasts $\times$ 7 $k$ = 35 tests (see ``Holm correction; significant vs important''); UrbanEV 261, CHARGED pool 252, CHARGED-SZH 183 stations.}
+\speak{Trước khi xem kết quả, em tách hai loại bằng chứng, vì nhầm hai loại này là sai lầm dễ mắc nhất ở RQ2. Theo CONTRASTS trong coldstart\_analyze, năm contrast được kiểm định và đều là phương pháp đã khóa trước khi chạy trạm test: M8 so với M7, câu hỏi chính, penalty chọn trên development có thắng không phạt không; M8 so với M5, có tốt hơn không adapt gì không; M9 so với M8, cho lambda theo n có giúp không; M8 phẩy so với M8, và M8 phẩy so với M7, lambda của dataset kia tốt hơn hay tệ hơn. Ba mục còn lại chỉ mô tả. M9 so với M7: luận văn chỉ có trung bình hình học, không kiểm định, nên em sẽ gọi là mô tả. Khoảng cách M8 tới oracle M10 nằm ngoài họ Holm, và đường cong sai số theo lambda trên Final không được kiểm định; cả hai dùng chính trạm test để chọn, nên chỉ cho biết điều gì có thể đã xảy ra, không phải điều một phương pháp triển khai được đạt tới. Mỗi đơn vị báo cáo là một họ Holm gồm 5 contrast nhân 7 giá trị k, bằng 35 kiểm định, dùng sign test mà Đức Hùng đã trình bày ở slide Holm. Ba đơn vị: UrbanEV 261 trạm, nhóm năm thành phố CHARGED 252 trạm, Thâm Quyến của CHARGED 183 trạm.}
+\end{frame}
+
+% ---------------------------------------------------------------- E2 M8 vs M7 and M8 vs M5 (4.46, 4.47)
+\shortref{Thesis \S5.2, \S5.3.2, Tables~A.5--A.6, Table~4.2}
+\begin{frame}{M8 beat M7 significantly only in SZH}
+\centering
+\vspace{-0.5cm}
+\includegraphics[width=4.6in]{Images/p4-m8-effects.pdf}\par
+\vspace{-0.1cm}
+{\scriptsize\color{Ash}Median paired effect on the Final test stations; filled: significant (sign test, Holm, 35 tests per unit). Below 0: M8 better.\par}
+\vspace{0.03cm}
+\scriptsize
+\textbf{M8 vs M7}\enspace UrbanEV: worse by 1.0--2.5\% (n.s.\ only at $k=28$; $\lambda^*=10^{1}$--$10^{3}$ for $k\le14$). Pool: n.s.\ for $k\le7$, worse by 1.4--3.0\% for $k\ge14$. \textbf{SZH}: better by 1.6--3.8\% for $k=2$--28.\par
+\textbf{M8 vs M5}\enspace all 21 significant: pool 8.9--16.8\% better, SZH 2.7--4.2\%, UrbanEV $\le0.9\%$ for $k\le14$ (geo-mean at $k=4$: 0.789 vs 0.798), i.e.\ near frozen.\par
+\speak{Hai kết quả đầu của RQ2, hiệu ứng trung vị ghép cặp; dưới 0 là M8 tốt hơn; điểm đặc là có ý nghĩa sau Holm. Panel trái, M8 so với M7, tách riêng penalty. Trên UrbanEV, M8 sai số nhiều hơn 1,0 đến 2,5 phần trăm, có ý nghĩa ở mọi k trừ 28, vì lambda chọn ra 10 mũ 1 đến 10 mũ 3 với k đến 14, tức gần đóng băng. Trên năm thành phố, với k đến 7 không có khác biệt có ý nghĩa, và khoảng chứa 0 không có nghĩa là bằng nhau; từ k bằng 14 M8 tệ hơn 1,4 đến 3,0 phần trăm. Thâm Quyến là đơn vị duy nhất M8 tốt hơn M7 có ý nghĩa: 1,6 đến 3,8 phần trăm với k từ 2 đến 28; ở k bằng 1 và 56 thì không. Luận văn diễn giải là model thành phố đã khớp nhiều trạm mới, không kiểm định. Panel phải, M8 so với M5: cả 21 hiệu ứng có ý nghĩa. Năm thành phố tốt hơn 8,9 đến 16,8 phần trăm, Thâm Quyến 2,7 đến 4,2; UrbanEV với k đến 14 dưới 1 phần trăm, trung bình hình học ở k bằng 4 là 0,789 so với 0,798: có ý nghĩa nhưng không quan trọng. M8 so với M5 khác cả việc có bước tối ưu.}
+\end{frame}
+
+% ---------------------------------------------------------------- E3 M9 vs M8 (tested) and M9 vs M7 (descriptive) (4.48, 4.49)
+\shortref{Thesis \S5.3.2 (The adaptive schedule), Tables~A.1--A.2, A.5--A.6}
+\begin{frame}{M9: limited gain over fixed L2-SP}
+\centering
+\vspace{-0.5cm}
+\includegraphics[width=5.15in]{Images/p4-m9-effects.pdf}\par
+\vspace{-0.1cm}
+\scriptsize
+\textbf{M9 vs M8 (tested)}\enspace UrbanEV: $-1.2$ to $-2.7\%$ for $k\le14$, 0.0 at 28, 56. Pool: $-1.5\%$ at $k=1$, $+0.2$ to $+1.4\%$ at $k=2$--28. SZH: $-0.3\%$ at $k=1$, $+0.2$ to $+0.8\%$ at $k=2$--28.\par
+\textbf{M9 vs M7 (descriptive, geometric means)}\enspace UrbanEV: above M7 at every $k$ (0.751 vs 0.734 at $k=1$). Pool: below only at $k=1$ (0.724 vs 0.727). SZH: equal at $k=1$, below at $k=2$--14, above at 28, 56.\par
+\speak{Kết quả ba và bốn: M9. Hai panel đo hai đại lượng khác nhau, tiêu đề ghi rõ. Panel trái là M9 so với M8, hiệu ứng trung vị ghép cặp, có kiểm định. Trên UrbanEV, M9 tốt hơn M8 1,2 đến 2,7 phần trăm với k đến 14, vì lịch hạ lambda đưa M9 về gần M7; ở k bằng 28 và 56 hai phương pháp dùng cùng giá trị nên bằng 0, và ở 28 sự khác biệt 0,0 có p Holm 0,055, luận văn cho là do làm tròn của phép nội suy. Trên năm thành phố, M9 chỉ tốt hơn ở k bằng 1, 1,5 phần trăm, và tệ hơn 0,2 đến 1,4 phần trăm với k từ 2 đến 28; Thâm Quyến tương tự, nhỏ hơn. Panel phải là tỉ số trung bình hình học M9 trên M7 từ bảng A.1 và A.2; luận văn không kiểm định M9 với M7, nên đây chỉ là mô tả, nét đứt và điểm rỗng. UrbanEV: M9 luôn cao hơn M7, ví dụ 0,751 so với 0,734. Năm thành phố: chỉ thấp hơn ở k bằng 1. Thâm Quyến: bằng ở k bằng 1, thấp hơn với k từ 2 đến 14, cao hơn ở 28 và 56.}
+\end{frame}
+
+% ---------------------------------------------------------------- E4 M8' and M10 results (4.50, 4.51)
+\shortref{Thesis \S5.3.2 (other dataset; cost of choosing on development), \S5.5, Tables~A.1--A.2, A.5--A.6}
+\begin{frame}{Borrowed $\lambda$ (M8$'$) and oracle (M10)}
+\centering
+\vspace{-0.1cm}
+\footnotesize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.05}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.2\textwidth}|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.21\textwidth}|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{UrbanEV} & \textbf{CHARGED pool} & \textbf{CHARGED-SZH}\\\hline
+M8$'$ vs M8 \emph{(tested)} & \pfoursig{$-2.2$ to $-2.7\%$}, $k\le7$; smaller at 14, 28 & \pfoursig{$+6.0$ to $+19.1\%$}, $k\le14$ & \pfoursig{$+0.8$ to $+3.4\%$}, $k\le28$\\\hline
+M8$'$ vs M7 \emph{(tested)} & \pfoursig{$-0.8$ to $-1.0\%$}, $k\le7$; n.s.\ 14, 28; \pfoursig{+1.0\%} at 56 & \pfoursig{$+3.0$ to $+16.9\%$}, every $k$ & n.s.\ at every $k$\\\hline
+\rowcolor{Accent!8}M8 vs M10 \emph{(descriptive)} & M8 0.5--2.9\% worse; M10 $\approx$ M7 (0.721 vs 0.720, $k=4$) & M8 0.4--2.8\% worse; M10 below M7 by 0.7--2.5\% for $k\le7$ & oracle chosen on the pool: M8 can beat it\\\hline
+\end{evidencetable}
+{\scriptsize\color{Ash}Rows 1--2: median paired effect, bold = significant (Holm). Row 3: oracle gap and geometric means; no test.\par}
+\vspace{0.12cm}
+\pfourpair[1.85cm]{ResultBlue!60}{\textbf{M8$'$}: $\lambda$ did \textbf{not carry over} to CHARGED. On UrbanEV, by geometric mean M8$'$ is worse than M7 (0.748 vs 0.734, $k=1$); at the median station it was 0.8--1.0\% better ($k\le7$).}{Accent!8}{\textbf{M10}: a better $\lambda$ \emph{might} give a small gain on the pool; a retrospective inference, not deployable.}
+\speak{Kết quả năm và sáu. M8 phẩy là phương pháp đã khóa nên được kiểm định. Lambda lớn của UrbanEV dùng trên CHARGED làm sai số tăng 6,0 đến 19,1 phần trăm so với M8 với k đến 14, và tệ hơn M7 ở mọi k, vì đẩy model về phía đóng băng, vốn rất kém trên CHARGED. Lambda nhỏ hơn của CHARGED dùng trên UrbanEV giảm sai số 2,2 đến 2,7 phần trăm so với M8 với k đến 7, và ở trạm trung vị tốt hơn M7 0,8 đến 1,0 phần trăm với k đến 7, có ý nghĩa sau Holm; nhưng theo trung bình hình học nó tệ hơn M7, 0,748 so với 0,734 ở k bằng 1. Kết luận chỉ trong hai thiết lập đã thử: lambda không mang sang ổn định. Oracle chỉ mô tả. Trên UrbanEV oracle ngang M7, vì lambda bằng 0 không là ứng viên. Trên năm thành phố oracle thấp hơn M7 0,7 đến 2,5 phần trăm trung bình hình học với k đến 7: một lambda tốt hơn có thể cho cải thiện nhỏ, đó là suy luận hồi cứu. Ở Thâm Quyến oracle chọn trên năm thành phố nên M8 có thể thắng nó.}
+\end{frame}
+
+% ---------------------------------------------------------------- E5 Sensitivity curves (4.52)
+\setdeckpart{RQ2 retrospective}
+\shortref{Thesis \S5.3.2, Fig.~5.1; run analysis lambda\_curve.csv, main\_table.csv}
+\begin{frame}{Strong penalties raise the error (Final)}
+\centering
+\vspace{-0.45cm}
+\includegraphics[width=5.2in]{Images/p4-lambda-curves.pdf}
+
+\vspace{-0.1cm}
+{\footnotesize \key{UrbanEV}: no dip (within 0.2\% at 0.01).\enspace \key{Pool}: 1.3--2.4\% below M7 at $\lambda=0.1$ ($k=1,4,7$); none for $k\ge14$.\enspace \key{SZH}: dips at every $k$, up to 2.7\% ($k=7$).\par}
+{\scriptsize\color{Ash}Final test stations; geo-mean ratio to M7 (axis cut at 12.5\%); retrospective, \textbf{not tested for significance}. $\blacktriangle$ dev.\ $\lambda^*(k)$; $\blacksquare$ frozen.\par}
+\speak{Kết quả thứ bảy là phân tích hồi cứu trên Final, tách riêng khỏi các phương pháp đã khóa. Hình 5.1 của luận văn: sai số của L2-SP so với M7 theo lambda, ở k bằng 1, 7 và 56; dưới 0 là L2-SP tốt hơn; tam giác trên trục là lambda đã chọn trên development; ô vuông bên phải là model đóng băng. Mọi đường đi từ khoảng 0 ở lambda nhỏ lên tới mức đóng băng ở bên phải: penalty mạnh luôn làm sai số tăng. Trên UrbanEV, đường nằm trong 0,2 phần trăm quanh M7 ở lambda nhỏ nhất đã thử, 0,01, rồi tăng; không có chỗ lõm; tam giác của UrbanEV nằm xa về bên phải. Trên năm thành phố, đường lõm xuống ở lambda 0,1 với k bằng 1, 4 và 7, thấp hơn M7 1,3 đến 2,4 phần trăm, nhưng tam giác nằm bên phải chỗ lõm; từ k bằng 14 không có lợi. Ở Thâm Quyến, đường lõm ở mọi k, nhiều nhất 2,7 phần trăm ở k bằng 7.}
+\end{frame}
+
+% ---------------------------------------------------------------- E6 Why the selection chose too strong a penalty (4.53, 4.54)
+\shortref{Thesis \S4.4, \S5.5 (Limitation of the $\lambda$ selection); dev.\ run UrbanEV seed 1, $k=7$}
+\begin{frame}{Why the chosen $\lambda$ was too strong}
+\centering
+\vspace{-0.1cm}
+\begin{tikzpicture}[s/.style={pfourc,font=\footnotesize,inner sep=4pt,text width=2.6cm,minimum height=2.75cm,anchor=north}]
+  \node[s,fill=ResultBlue!60] (a) at (0,0) {\textbf{Step 1 uses the median}\\[2pt]UrbanEV development: the median station barely moved at large $\lambda$; the mean rose};
+  \node[s,fill=ResultBlue!60] (b) at (3.25,0) {\textbf{strong values kept}\\[2pt]interval vs M7 contained 0 up to $10^{0}$, $10^{1}$ or $10^{2}$};
+  \node[s,fill=ResultBlue!60] (c) at (6.5,0) {\textbf{small $\lambda$ excluded}\\[2pt]evaluated in Step 1, but the grid started at $10^{0}$--$10^{2}$};
+  \node[s,fill=Accent!8] (d) at (9.75,0) {\textbf{one-SE rule}\\[2pt]picked the largest value within 1 SE: the risk named before};
+  \draw[flowarr] (a.east |- 0,-1.2) -- (b.west |- 0,-1.2); \draw[flowarr] (b.east |- 0,-1.2) -- (c.west |- 0,-1.2); \draw[flowarr] (c.east |- 0,-1.2) -- (d.west |- 0,-1.2);
+\end{tikzpicture}
+
+\vspace{0.3cm}
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.3\textwidth}|>{\raggedright\arraybackslash}p{0.57\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{development evidence} & \textbf{numbers}\\\hline
+UrbanEV, $k=1$ (thesis) & geo-mean 0.729 at $\lambda=0.01$, 0.756 at $\lambda=10$\\\hline
+UrbanEV, seed 1, $k=7$ (run) & 0.704 at $10^{-2}$ (outside the grid); chosen $10^{2.25}$: 0.764\\\hline
+CHARGED pool (thesis) & chosen values sat just above the range that helped\\\hline
+\end{evidencetable}
+
+\vspace{0.2cm}
+{\footnotesize\color{Ash}Worth testing (thesis \S5.5): a rule on the mean error, or one that prefers the weaker penalty when candidates cannot be told apart. So RQ2 tests L2-SP \emph{with this selection rule}, not L2-SP in general.\par}
+\speak{Vì sao lambda chọn ra quá mạnh; đây là bằng chứng từ trạm development, theo mục 5.5, và cũng là giới hạn chính của phương pháp. Một, bước 1 dùng trạm trung vị; trên UrbanEV trạm trung vị gần như không đổi khi lambda lớn, trong khi sai số trung bình tăng. Hai, vì vậy khoảng tin cậy so với M7 chứa 0 đến 10 mũ 0, 10 mũ 1 hoặc 10 mũ 2, và đầu dưới đặt ở đó. Ba, các lambda nhỏ có chạy ở bước 1 nhưng nằm dưới đầu dưới nên bị loại khỏi lưới. Bốn, quy tắc một SE chọn giá trị lớn nhất trong ngưỡng. Số liệu: ở UrbanEV k bằng 1, trung bình hình học 0,729 tại lambda 0,01 so với 0,756 tại lambda 10; trường hợp thật seed 1, k bằng 7: 0,704 ở 10 mũ trừ 2, ngoài lưới, so với 0,764 của giá trị được chọn. Trên năm thành phố, giá trị chọn nằm ngay trên vùng có ích. Hướng sửa luận văn đề xuất, chưa kiểm tra: quy tắc theo sai số trung bình, hoặc ưu tiên penalty yếu hơn khi không phân biệt được.}
+\end{frame}
+
+% ---------------------------------------------------------------- E7 RQ2 answer (4.55)
+\setdeckpart{RQ2 answer}
+\shortref{Thesis \S5.3.2 (Answer), \S5.5, \S6.1}
+\begin{frame}{RQ2: what can and cannot be concluded}
+\centering
+\vspace{-0.2cm}
+\begin{tikzpicture}[c/.style={pfourc,inner sep=5pt,text width=6.0cm,anchor=north,minimum height=4.5cm}]
+  \node[font=\scriptsize\bfseries,text=DeepBlue,anchor=south] at (0,0.05) {SUPPORTED};
+  \node[c,fill=ResultBlue!60] (a) at (0,0) {\textbf{Locked methods, tested}\\[1pt]
+  $\bullet$ M8 beat M7 only in CHARGED-SZH ($k=2$--28)\\
+  $\bullet$ M9 vs M8: limited gain (UrbanEV better; CHARGED slightly worse)\\
+  $\bullet$ $\lambda$ did not carry over to CHARGED; UrbanEV M8$'$ beat M7 at the median station, not by geo-mean\\[4pt]
+  \textbf{Descriptive, not tested}\\[1pt]
+  $\bullet$ M9 vs M7: no consistent advantage (geometric means)\\
+  $\bullet$ curves: strong penalties never helped; weak $\lambda\approx0.1$: 1--2.5\% lower geo-mean error on CHARGED only};
+  \node[font=\scriptsize\bfseries,text=Accent,anchor=south] at (6.7,0.05) {NOT SHOWN};
+  \node[c,fill=Accent!8,font=\small] (b) at (6.7,0) {$\bullet$ that retention cannot help EV forecasting in general: the selection rule was a weak link\\[10pt]
+  $\bullet$ a deployable rule that finds the helpful $\lambda$\\[10pt]
+  $\bullet$ \emph{why} SZH differs (untested reading: a light pull helps where the city model already fits)\\[10pt]
+  $\bullet$ that a $\lambda$ can never be reused: only two setups were tried};
+\end{tikzpicture}
+\speak{Trả lời RQ2. Cột trái là những gì được ủng hộ, tách hai loại. Đã khóa và kiểm định: với lambda chọn trên development, M8 chỉ thắng M7 ở Thâm Quyến của CHARGED, k từ 2 đến 28; M9 so với M8 cho lợi ích hạn chế, tốt hơn trên UrbanEV với k đến 14 nhưng hơi tệ hơn trên CHARGED với k từ 2 đến 28; và lambda đã chọn không mang sang được sang CHARGED. Trên UrbanEV, M8 phẩy tốt hơn M7 0,8 đến 1,0 phần trăm ở trạm trung vị với k đến 7, nhưng tệ hơn theo trung bình hình học. Chỉ mô tả, không kiểm định: M9 so với M7, trung bình hình học không cho thấy lợi thế nhất quán; và từ đường cong hồi cứu, penalty mạnh chưa bao giờ giúp, penalty yếu khoảng 0,1 giảm sai số trung bình hình học khoảng 1 đến 2,5 phần trăm trên CHARGED nhưng không trên UrbanEV. Cột phải là những gì không được chứng minh: retention vô ích nói chung, vì khâu chọn lambda là điểm yếu; một quy tắc triển khai được để tìm lambda có ích; vì sao Thâm Quyến khác, với cách đọc chưa kiểm định là lực kéo nhẹ có ích khi model thành phố đã khớp; và lambda không bao giờ dùng lại được, vì chỉ thử hai thiết lập. Chuyển sang RQ3: trạm nào được lợi.}
+\end{frame}
+
+% ================================================================ F. RQ3 STATION-LEVEL ANALYSIS
+% ---------------------------------------------------------------- F1 Motivation + negative transfer (4.56, 4.57)
+\setdeckpart{RQ3}
+\shortref{Thesis \S2.6, \S5.4, Fig.~5.4; station\_mae.csv of the final runs}
+\begin{frame}{Typical results hide stations that lose}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.36\textwidth}
+\begin{tikzpicture}[c/.style={pfourc,text width=4.3cm,minimum height=1.0cm},node distance=0.3cm]
+  \node[c,fill=ResultBlue!60] (a) {RQ1 and RQ2 report \textbf{aggregates}: the median station effect and the geometric-mean error};
+  \node[c,fill=ResultBlue!60,below=of a] (b) {an operator decides for \textbf{one} station};
+  \node[c,fill=ResultBlue!60,below=of b] (c) {EV studies report averages, not who gains or loses (see ``What these EV studies leave open'')};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c);
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.62\textwidth}
+\small\key{Negative transfer} at station $s$: $\mathrm{MAE}_{\mathrm{M7},s}>\mathrm{MAE}_{\mathrm{M3},s}$\par\smallskip
+\footnotesize\setlength{\tabcolsep}{3.5pt}\renewcommand{\arraystretch}{1.12}
+\begin{evidencetable}{|l|rrrrrr|}
+\hline
+\rowcolor{HeaderBlue}\textbf{share, \%} & $k=2$ & 4 & 7 & 14 & 28 & 56\\\hline
+UrbanEV (261) & 8.8 & 10.0 & 11.1 & 13.8 & 14.6 & 12.6\\
+CHARGED pool (252) & \textbf{5.6} & 6.0 & 7.5 & 9.5 & 9.9 & 11.9\\
+CHARGED-SZH (183) & 7.7 & 9.3 & 12.6 & \textbf{19.7} & 18.0 & 15.3\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}
+{\scriptsize\color{Ash}Station MAE averaged over seeds; run outputs behind Fig.~5.4 (final-urbanev, charged-final).\par}
+\vspace{0.15cm}
+{\footnotesize Larger at long histories than at $k=2$ in every unit. A range over units and $k$, not one pooled share of 696 stations.\par}
+\end{column}
+\end{columns}
+
+\vspace{0.25cm}
+{\small\key{RQ3}: do high- and low-gain stations differ in what their first $k$ days show?\par}
+\speak{RQ1 và RQ2 báo cáo các số tổng hợp: hiệu ứng trung vị, tức trạm điển hình, và sai số trung bình hình học, vốn không phải đại lượng của một trạm điển hình; nhưng người vận hành quyết định cho từng trạm, và như khoảng trống thứ ba ở phần một, các nghiên cứu EV trước chỉ báo cáo trung bình. Negative transfer ở mức trạm: MAE của M7 lớn hơn MAE của M3 tại trạm đó. Đức Hùng đã nêu khoảng 5,6 đến 19,7 phần trăm; ở đây em tách theo đơn vị và k, từ dữ liệu đầu ra của hình 5.4: thấp nhất 5,6 phần trăm ở năm thành phố với k bằng 2, cao nhất 19,7 phần trăm ở Thâm Quyến với k bằng 14. Ở mọi đơn vị, tỉ lệ ở lịch sử dài lớn hơn ở k bằng 2. Đây là một khoảng qua đơn vị và k, không phải tỉ lệ gộp trên 696 trạm; và bắt đầu từ k bằng 2 vì M3 không có k bằng 1. Câu hỏi của RQ3: trạm được lợi nhiều và ít có khác nhau ở những gì thấy được trong k ngày đầu không.}
+\end{frame}
+
+% ---------------------------------------------------------------- F2 Gains and their distribution (4.58, 4.59, 4.60)
+\shortref{Thesis \S5.3.3, \S5.4, Fig.~5.4; code: coldstart\_analyze.py (rq3); final-run station\_mae.csv}
+\begin{frame}{Per-station gains and their distribution}
+\centering
+\vspace{-0.45cm}
+\includegraphics[width=4.75in]{Images/p4-gain-ecdf.pdf}\par
+\vspace{0.05cm}
+\begin{tikzpicture}[c/.style={pfourc,text width=6.5cm,minimum height=1.55cm,anchor=north west}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{Transfer gain}\enspace $\ell^{\mathrm{TL}}_s=\log\dfrac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}$\\[2pt]negative = transfer helped; only $k\ge2$; a procedure contrast (M3, M7 tuned separately)};
+  \node[c,fill=ResultBlue!60] at (7.0,0) {\textbf{Retention gain}\enspace $\ell^{\mathrm{RT}}_s=\log\dfrac{\mathrm{MAE}_{\mathrm{M8},s}}{\mathrm{MAE}_{\mathrm{M7},s}}$\\[2pt]negative = the penalty helped; every $k$ from 1; differs only in $\lambda$};
+\end{tikzpicture}
+\speak{Để đo lợi ích ở từng trạm, luận văn dùng hai đại lượng, như hàm rq3 trong code. Lợi ích transfer l-TL là log tỉ số MAE của M7 trên M3: âm là transfer giúp; chỉ có từ k bằng 2; và là so sánh hai quy trình vì M3 và M7 được tune riêng. Ví dụ minh họa, không phải dữ liệu thực nghiệm: M3 có MAE 10, M7 có 8 thì l-TL bằng log 0,8, trừ 0,223, tức ít hơn 20 phần trăm sai số. Lợi ích retention l-RT là log tỉ số MAE của M8 trên M7: âm là penalty giúp; có ở mọi k từ 1; và vì chỉ khác lambda nên đây là lợi ích của riêng penalty. Hình 5.4 vẽ phân phối thay đổi sai số từ M3 sang M7 ở k bằng 2, 7 và 56; bên trái 0 là được lợi, vùng đỏ bên phải là bị thiệt. Trên UrbanEV và Thâm Quyến, đường tăng dốc ngay bên trái 0: phần lớn trạm được lợi vừa phải. Trên năm thành phố, đường trải xa về bên trái: nhiều trạm được lợi rất lớn, khớp với việc target-only ở đó yếu. Ở mọi đơn vị đều có đuôi bên phải 0.}
+\end{frame}
+
+% ---------------------------------------------------------------- F3 Station features: definitions, why, real station (4.61-4.65)
+\shortref{Thesis \S3.3, Eq.~(3.4); code: coldstart\_analyze.py (station\_features); UrbanEV hourly.csv}
+\begin{frame}{Four features from the $k$ known days}
+\centering
+\vspace{-0.35cm}
+\footnotesize\renewcommand{\arraystretch}{1.02}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{0.14\textwidth}|>{\columncolor{ResultBlue}\centering\arraybackslash}p{0.11\textwidth}|>{\centering\arraybackslash}p{0.13\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{feature} & \textbf{computed from the $k$ known days} & \textbf{describes} & \textbf{1830, $k=7$} & \textbf{UrbanEV median}\\\hline
+$\mu_s$ mean & mean of the valid hourly kWh & how busy & 1{,}311.6 & 8.0\\\hline
+$\mathrm{CV}_s=\sigma_s/\mu_s$ & population SD / mean, same hours & how irregular & 0.772 & 0.751\\\hline
+$z_s$ zero share & share of valid hours with exactly 0\,kWh & how sparse & 0.020 & 0.179\\\hline
+$\rho_s$ similarity & Spearman corr.\ of the 24-h mean profile with the city's source profile & follows the city's rhythm & 0.690 & 0.513\\\hline
+\end{evidencetable}\par
+{\scriptsize\color{Ash}Real data: UrbanEV test station 1830, last 7 days before $T_0$ (\texttt{station\_features}); medians over the 261 UrbanEV test stations where defined.\par}
+\vspace{0.1cm}
+\pfourpair[1.55cm]{ResultBlue!60}{\textbf{Station 1830}: very busy (mean in the top 2\% of test stations), CV and zero share close to or below the median. Its $\ell^{\mathrm{TL}}=+0.240$ at $k=7$: M7's MAE was 27.1\% \emph{higher} than M3's, so transfer made it worse.}{Accent!8}{\textbf{Why these four}: only what an operator sees at $T_0$ (level, variability, sparsity, rhythm). Not model inputs; fixed by the thesis (\S3.3) as simple descriptors; no selection among other features is reported.}
+\speak{Bốn đặc trưng, công thức 3.4, tính chỉ từ k ngày đã biết trước T0, đúng những gì người vận hành thấy. Trung bình mu đo trạm bận đến đâu. Hệ số biến thiên CV, độ lệch chuẩn tổng thể chia trung bình, đo độ thất thường. Tỉ lệ giờ bằng 0, z, đo độ thưa. Độ giống rho là tương quan Spearman giữa hồ sơ trung bình 24 giờ của trạm và hồ sơ source của thành phố. Trường hợp biên, theo station\_features: không có giờ hợp lệ thì mu và z không xác định; mu bằng 0 thì CV là 0 chia 0; dữ liệu chỉ ở 3 giờ trở xuống hoặc hồ sơ phẳng thì rho không xác định; trạm chỉ bị loại khỏi đúng tương quan đó. Cột xanh là trạm 1830, 7 ngày cuối trước T0: trung bình 1.311,6 kWh mỗi giờ, CV 0,772, tỉ lệ giờ 0 là 2 phần trăm, rho 0,690. Cột cuối là trung vị trên 261 trạm test UrbanEV để có tiêu chí: trung vị của trung bình chỉ là 8, nên 1830 thuộc nhóm 2 phần trăm bận nhất; CV gần trung vị, tỉ lệ giờ 0 thấp hơn trung vị. Em không gọi trạm này là đều đặn vì không có tiêu chí đó. Lợi ích transfer của nó ở k bằng 7 là cộng 0,240, tức MAE của M7 cao hơn M3 khoảng 27,1 phần trăm: một trạm rất bận vẫn bị thiệt.}
+\end{frame}
+
+% ---------------------------------------------------------------- F4 Spearman + reading the sign (4.66, 4.67)
+\shortref{Spearman (1904); thesis \S5.3.3; code: coldstart\_analyze.py (scipy.stats.spearmanr)}
+\begin{frame}{Spearman's $r$, and how to read its sign}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\small\key{Rank correlation}\par
+\vspace{-0.2cm}\[
+r^{\mathrm S}=\mathrm{corr}\big(\mathrm{rank}(x_s),\ \mathrm{rank}(\ell_s)\big)\in[-1,1]
+\]
+{\footnotesize no ties: $r^{\mathrm S}=1-\dfrac{6\sum d_s^2}{n(n^2-1)}$, $d_s$ = rank difference\par}
+\vspace{0.1cm}
+\pfourillu\par
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}station & 1 & 2 & 3 & 4 & 5\\\hline
+rank of $\mu$ & 1 & 2 & 3 & 4 & 5\\\hline
+rank of $\ell^{\mathrm{TL}}$ & 4 & 5 & 2 & 3 & 1\\\hline
+$d^2$ & 9 & 9 & 1 & 1 & 16\\\hline
+\end{evidencetable}\par
+{\footnotesize$\sum d^2=36$: $r^{\mathrm S}=1-216/120=\mathbf{-0.8}$\par}
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\key{Reading the sign} ($\ell<0$ is a gain)\par\smallskip
+\begin{tikzpicture}[c/.style={pfourc,align=center,text width=2.45cm,minimum height=1.35cm}]
+  \node[c,fill=ResultBlue!60] at (0,0) {$r<0$\\higher feature,\\\textbf{larger} gain};
+  \node[c,fill=Accent!8] at (2.75,0) {$r>0$\\higher feature,\\\textbf{smaller} gain};
+\end{tikzpicture}\par
+\vspace{0.15cm}
+{\footnotesize Toy: $r=-0.8$, busier stations gained more.\par
+Real (UrbanEV, $k=7$): $\mu$: $r=-0.17$; CV: $r=+0.27$.\par}
+\vspace{0.15cm}
+\pfourbox[Accent!8]{\footnotesize $|r|$ measures how consistently the ranks move together, not how large the gain is.}\par
+\vspace{0.15cm}
+{\footnotesize\color{Ash}Why ranks: monotone, not only linear; robust to busy outliers (station means span a very wide range, see ``kWh averages follow the busiest stations'').\par}
+\end{column}
+\end{columns}
+\speak{Độ liên hệ đo bằng hệ số tương quan hạng Spearman 1904: xếp hạng trạm theo đặc trưng và theo lợi ích, rồi tính tương quan Pearson giữa hai thứ hạng, từ trừ 1 đến 1. Khi không có hạng bằng nhau, công thức rút gọn là 1 trừ 6 nhân tổng bình phương chênh lệch hạng chia n nhân n bình phương trừ 1. Ví dụ minh họa với 5 trạm: hạng theo trung bình là 1 đến 5, hạng theo l-TL là 4, 5, 2, 3, 1; bình phương chênh lệch 9, 9, 1, 1, 16, tổng 36; r bằng 1 trừ 216 chia 120, bằng trừ 0,8. Dùng hạng vì nó bắt quan hệ đơn điệu chứ không chỉ tuyến tính, và không bị vài trạm rất bận kéo đi, như Đức Hùng đã nói về trung bình kWh. Cách đọc dấu là điểm dễ nhầm nhất: lợi ích là l âm. Nên r âm nghĩa là đặc trưng cao hơn đi cùng lợi ích lớn hơn; r dương là đặc trưng cao hơn đi cùng lợi ích nhỏ hơn. Trong ví dụ, r bằng trừ 0,8: trạm bận hơn được lợi nhiều hơn. Số thật UrbanEV, k bằng 7: trung bình có r trừ 0,17, CV có r cộng 0,27. Trị tuyệt đối của r đo thứ hạng đi cùng nhau nhất quán đến đâu, không đo lợi ích lớn bao nhiêu.}
+\end{frame}
+
+% ---------------------------------------------------------------- F5 RQ3 statistical protocol (4.68)
+\shortref{Thesis \S5.3.3, \S5.5, App.~B, Table~A.8; Holm (1979); coldstart\_analyze.py (rq3)}
+\begin{frame}{RQ3 statistical protocol}
+\centering
+\footnotesize\renewcommand{\arraystretch}{1.04}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.23\textwidth}|>{\raggedright\arraybackslash}p{0.64\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{step} & \textbf{rule}\\\hline
+units & UrbanEV, CHARGED pool, CHARGED-SZH, each separately\\\hline
+cells & per unit, gain and $k$: 4 correlations (one per feature); $\ell^{\mathrm{TL}}$ at $k=2$--56, $\ell^{\mathrm{RT}}$ at $k=1$--56\\\hline
+multiple tests & Holm over the 4 features of a cell\\\hline
+minimum, undefined & at least 10 stations per correlation (App.~B); an undefined feature drops the station from that correlation only (UrbanEV $k=2$: CV 229, $\rho$ 222 of 261 stations; pool $\rho$ 156 of 252)\\\hline
+same-sign check & UrbanEV vs CHARGED pool, same gain, feature and $k$\\\hline
+replication check & associations significant on UrbanEV \emph{development} stations, re-checked on CHARGED \emph{test} stations\\\hline
+\rowcolor{Accent!8}assumptions & stations independent; one feature at a time (features not separated from each other)\\\hline
+\end{evidencetable}
+
+\vspace{0.25cm}
+\pfourbox{\footnotesize\textbf{Significant} = $p_{\mathrm{Holm}}<0.05$. A same sign is not a significant result; both are reported separately.}
+\speak{Giao thức thống kê của RQ3, theo hàm rq3 và rq3\_replication. Mỗi đơn vị phân tích riêng: UrbanEV, năm thành phố, Thâm Quyến. Trong mỗi ô gồm đơn vị, loại lợi ích và k có bốn tương quan, một cho mỗi đặc trưng; l-TL ở k từ 2 đến 56, l-RT ở k từ 1 đến 56. Holm trên bốn đặc trưng của mỗi ô. Mỗi tương quan cần ít nhất 10 trạm theo phụ lục B, và giá trị không xác định chỉ loại trạm khỏi tương quan của đặc trưng đó; ví dụ UrbanEV ở k bằng 2, CV còn 229 trên 261 trạm, rho 222; năm thành phố ở k bằng 2, rho còn 156 trên 252, đủ 252 từ k bằng 28; số này lấy từ cột n của file rq3. Có hai kiểm tra chéo dataset: so dấu giữa UrbanEV và năm thành phố, cùng lợi ích, đặc trưng và k; và kiểm tra nhân bản, những liên hệ có ý nghĩa trên trạm development của UrbanEV được kiểm tra lại trên trạm test của CHARGED, bảng A.8. Giả định: trạm độc lập, mỗi đặc trưng xét riêng. Có ý nghĩa nghĩa là p Holm dưới 0,05; cùng dấu không phải kết quả có ý nghĩa, nên hai thứ báo cáo riêng.}
+\end{frame}
+
+% ---------------------------------------------------------------- F6 Transfer-gain results (4.69)
+\shortref{Thesis \S5.3.3 (What the data show), Fig.~5.2, Table~A.7; run analysis rq3.csv}
+\begin{frame}{Busier stations gained more (UrbanEV, pool)}
+\centering
+\vspace{-0.4cm}
+\includegraphics[width=4.9in]{Images/p4-rq3-correlations.pdf}\par
+\vspace{-0.05cm}
+{\scriptsize\color{Ash}Spearman $r$ with $\ell^{\mathrm{TL}}$ (negative = a gain); filled = significant (Holm). Busier: larger gain; irregular or idle: smaller; $\rho$: opposite signs.\par}
+\scriptsize
+$k=7$ (UrbanEV / pool): $\mu$ $-0.17$ / $-0.20$; CV $+0.27$ / $+0.61$; $z$ $+0.21$ / $+0.63$; $\rho$ $-0.29$ / $+0.35$. \textbf{CHARGED-SZH} (weaker): only CV at every $k$ ($r$ 0.40--0.46); $z$ at $k=2$, 56; $\mu$ never; $\rho$ at $k=4$, 7 ($r=+0.20$, $+0.18$, $p_{\mathrm{Holm}}$ 0.019, 0.047). Retention gain: 16 of 28 significant.\par
+\speak{Kết quả lợi ích transfer, hình 5.2 và bảng A.7. Xanh là UrbanEV, đỏ là năm thành phố CHARGED, điểm đặc là có ý nghĩa sau Holm. Ở k bằng 7, trung bình có r âm, trừ 0,17 và trừ 0,20: trạm bận hơn được lợi nhiều hơn. CV dương, 0,27 và 0,61, tỉ lệ giờ 0 dương, 0,21 và 0,63: trạm thất thường hoặc hay rảnh được lợi ít hơn. Độ giống hồ sơ ngược dấu, trừ 0,29 trên UrbanEV và cộng 0,35 trên CHARGED đến k bằng 28, nên không thành quy tắc chung. Trên năm thành phố cả 24 tương quan có ý nghĩa; trên UrbanEV CV, tỉ lệ 0 và độ giống có ý nghĩa ở mọi k, trung bình từ k bằng 4. Thâm Quyến báo cáo riêng vì cùng thành phố với UrbanEV và không dùng để chọn lambda; mẫu hình yếu hơn: chỉ CV có ý nghĩa ở mọi k, r từ 0,40 đến 0,46; tỉ lệ giờ 0 chỉ ở k bằng 2 và 56; trung bình không bao giờ; độ giống chỉ ở k bằng 4 và 7, r cộng 0,20 và 0,18, cùng dấu với năm thành phố, điều phần văn bản luận văn không nêu; và 16 trên 28 tương quan retention có ý nghĩa. Luận văn nêu một cách giải thích chưa kiểm định: model source đã học nhịp đều của trạm bận, còn đợt bùng phát của trạm thưa khó dự báo với mọi model.}
+\end{frame}
+
+% ---------------------------------------------------------------- F7 Retention-gain results (4.70)
+\shortref{Thesis \S5.3.3, Table~A.7 (retention gain); run analysis rq3.csv}
+\begin{frame}{Retention gain: CHARGED pool, not UrbanEV}
+\centering
+\vspace{-0.4cm}
+\includegraphics[width=4.9in]{Images/p4-rq3-retention.pdf}\par
+\vspace{-0.05cm}
+{\scriptsize\color{Ash}$\ell^{\mathrm{RT}}_s=\log(\mathrm{MAE}_{\mathrm{M8},s}/\mathrm{MAE}_{\mathrm{M7},s})$, negative: the penalty helped; Spearman $r$, $k=1$--56; filled = significant (Holm).\par}
+\scriptsize
+\textbf{CHARGED pool}: 18 of 28 significant, strongest with CV ($r=-0.35$ to $-0.57$ for $k\ge2$): \textbf{higher CV is associated with a more favourable retention effect}. \textbf{UrbanEV}: 0 of 28 significant, so its 16 of 28 sign agreements say little.\par
+\speak{Lợi ích retention, l-RT, log tỉ số MAE của M8 trên M7; âm nghĩa là penalty giúp trạm đó. Hình là tương quan Spearman của bốn đặc trưng với l-RT theo mọi k, phần retention của bảng A.7; điểm đặc là có ý nghĩa sau Holm. Trên năm thành phố CHARGED, 18 trong 28 tương quan có ý nghĩa, mạnh nhất với CV, r từ trừ 0,35 đến trừ 0,57 với k từ 2. Vì r âm với CV nghĩa là trạm có CV cao hơn có l-RT âm hơn, em đọc: CV cao đi cùng tác dụng retention thuận lợi hơn. Luận văn diễn đạt là penalty gây hại ít nhất ở trạm thất thường; vì trên năm thành phố M8 nói chung không tốt hơn M7, nên em không nói là penalty giúp. Trên UrbanEV không tương quan nào trong 28 có ý nghĩa; nên con số 16 trên 28 cặp cùng dấu giữa hai dataset gần như không mang thông tin. Vậy cấu trúc theo trạm của lợi ích retention chỉ thấy trên CHARGED; và vẫn chỉ là liên hệ, không phải quy tắc để chọn lambda theo trạm.}
+\end{frame}
+
+% ---------------------------------------------------------------- F8 Cross-dataset sign consistency (4.71)
+\shortref{Thesis \S5.3.3, Table~A.7 (Same sign), Table~A.8; code: coldstart\_analyze.py (rq3\_replication)}
+\begin{frame}{Do the signs agree across datasets?}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.4\textwidth}
+\small\key{Check 1: same sign} (test stations), transfer and retention gains\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|}
+\hline
+$\ell^{\mathrm{TL}}$: $\mu$, CV, $z$; $k=2$--56 & \textbf{18 of 18}\\\hline
+$\ell^{\mathrm{TL}}$, with $\rho$ & 19 of 24\\\hline
+$\ell^{\mathrm{RT}}$, all features, $k=1$--56 & 16 of 28\\\hline
+\end{evidencetable}\par
+\vspace{0.25cm}
+\small\key{Check 2: replication}\par\smallskip
+\footnotesize 26 associations significant on UrbanEV development $\to$ CHARGED test:\par\smallskip
+\textbf{21} kept the sign; \textbf{19} of them significant; 5 sign changes, all $\rho$ with $\ell^{\mathrm{TL}}$
+\end{column}
+\begin{column}{0.57\textwidth}
+\centering\scriptsize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.1}
+\begin{evidencetable}{|l|cccccc|}
+\hline
+\rowcolor{HeaderBlue}\textbf{association} & $k=2$ & 4 & 7 & 14 & 28 & 56\\\hline
+$\ell^{\mathrm{TL}}$, $\mu$ & \checkmark & & \checkmark & \checkmark & \checkmark & \checkmark\\
+$\ell^{\mathrm{TL}}$, CV & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark\\
+$\ell^{\mathrm{TL}}$, $z$ & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark & \checkmark\\
+$\ell^{\mathrm{TL}}$, $\rho$ & \textcolor{Accent}{$\times$} & \textcolor{Accent}{$\times$} & \textcolor{Accent}{$\times$} & \textcolor{Accent}{$\times$} & \textcolor{Accent}{$\times$} & \checkmark\\
+$\ell^{\mathrm{RT}}$, $\rho$ & & & & (\checkmark) & \checkmark & \\
+$\ell^{\mathrm{RT}}$, $\mu$ & & & & & & (\checkmark)\\\hline
+\end{evidencetable}\par
+{\scriptsize\color{Ash}Rows: the 26 dev-significant associations (blank: not significant on dev). \checkmark: same sign, significant on CHARGED; (\checkmark): same sign, n.s.\ ($p_{\mathrm{Holm}}$ 0.258, 0.221); $\times$: sign changed.\par}
+\end{column}
+\end{columns}
+
+\pfourbox[Accent!8]{\footnotesize Same sign $\neq$ significant; agreement in direction across two datasets is consistency of an association, not evidence of a mechanism.}
+\speak{Các liên hệ có lặp lại giữa hai dataset không. Kiểm tra một: so dấu trên trạm test. Với ba đặc trưng trung bình, CV và tỉ lệ 0, cả 18 cặp hệ số qua sáu giá trị k cùng dấu trên UrbanEV và năm thành phố; tính cả độ giống thì 19 trên 24, vì độ giống ngược dấu đến k bằng 28. Với lợi ích retention là 16 trên 28, ít thông tin như đã nói. Kiểm tra hai, bảng A.8: 26 liên hệ có ý nghĩa trên trạm development của UrbanEV được kiểm tra lại trên trạm test của CHARGED. 21 giữ nguyên dấu; trong 21 đó, 19 cũng có ý nghĩa trên CHARGED, còn 2 thì không, là retention với độ giống ở k bằng 14 và retention với trung bình ở k bằng 56, p Holm 0,258 và 0,221. Năm trường hợp đổi dấu đều là độ giống hồ sơ với lợi ích transfer, k từ 2 đến 28. Hai điều này khác nhau, và cả hai đều chỉ cho thấy liên hệ nhất quán, không phải bằng chứng về cơ chế.}
+\end{frame}
+
+% ---------------------------------------------------------------- F9 Association vs prediction vs causation (4.73)
+\shortref{Thesis \S1.3, \S5.3.3 (Answer), \S5.5, \S6.2}
+\begin{frame}{Association, prediction, causation}
+\centering
+\begin{tikzpicture}[c/.style={pfourc,text width=3.7cm,minimum height=2.3cm,anchor=north}]
+  \node[pfourh] at (-1.95,0.05) {1\enspace ASSOCIATION};
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{done}\\[2pt]ranks of a feature and of the gain move together (Spearman, Holm)\\[2pt]\textit{busier stations tended to gain more}};
+  \node[pfourh] at (2.45,0.05) {2\enspace PREDICTION};
+  \node[c,fill=Accent!8] at (4.4,0) {\textbf{not done}\\[2pt]needs a rule fitted on development stations and its accuracy on held-out ones\\[2pt]\textit{will this station gain?}};
+  \node[pfourh] at (6.85,0.05) {3\enspace CAUSATION};
+  \node[c,fill=Accent!8] at (8.8,0) {\textbf{not done}\\[2pt]needs an intervention or control of confounders\\[2pt]\textit{does being busy make transfer help?}};
+  \draw[flowarr] (1.95,-1.3) -- (2.45,-1.3); \draw[flowarr] (6.35,-1.3) -- (6.85,-1.3);
+\end{tikzpicture}
+
+\vspace{0.25cm}
+\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.65\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{why not a step up} & \textbf{evidence}\\\hline
+features overlap & a sparse station tends to have low $\mu$, high $z$, high CV; not separated\\\hline
+pooled cities & the five-city result may partly reflect differences between cities\\\hline
+dependence & a city's stations share holidays and weather; tests assume independence\\\hline
+\end{evidencetable}
+\speak{Ba mức khác nhau của một phát biểu, và RQ3 chỉ ở mức thứ nhất. Mức một, liên hệ: thứ hạng của đặc trưng và của lợi ích đi cùng nhau, đo bằng Spearman với Holm; câu đúng là trạm bận có xu hướng được lợi nhiều hơn. Mức hai, dự đoán: cần một quy tắc được xây trên trạm development và đo độ chính xác trên trạm giữ riêng, để trả lời trạm này có được lợi không; luận văn không làm bước này. Mục 1.3 hỏi lợi ích có dự đoán được không, nhưng câu trả lời của luận văn chỉ là liên hệ. Mức ba, nhân quả: cần can thiệp hoặc kiểm soát các yếu tố gây nhiễu, để trả lời việc bận có làm transfer giúp hơn không; cũng không làm. Bảng dưới giải thích vì sao không được nhảy lên mức cao hơn. Các đặc trưng chồng lấn nhau: trạm thưa thường có trung bình thấp, tỉ lệ 0 cao và CV cao, và chúng chưa được tách. Kết quả gộp năm thành phố có thể phản ánh khác biệt giữa thành phố. Và các trạm cùng thành phố không độc lập, trong khi kiểm định giả định độc lập. Trạm 1830 là ví dụ cho giới hạn này: rất bận, nhưng bị thiệt khi transfer.}
+\end{frame}
+
+% ---------------------------------------------------------------- F10 RQ3 answer (4.74)
+\setdeckpart{RQ3 answer}
+\shortref{Thesis \S5.3.3 (Answer), \S5.4, \S5.5}
+\begin{frame}{RQ3: which stations gain}
+\centering
+\vspace{-0.05cm}
+\begin{tikzpicture}[c/.style={pfourc,inner sep=6pt,font=\small,text width=6.0cm,anchor=north,minimum height=4.95cm}]
+  \node[font=\scriptsize\bfseries,text=DeepBlue,anchor=south] at (0,0.05) {SUPPORTED (associations)};
+  \node[c,fill=ResultBlue!60] at (0,0) {{\footnotesize $\bullet$ every unit has stations that lose: 5.6--19.7\% by unit and $k$\\[3pt]
+  $\bullet$ transfer gain, UrbanEV and pool, $k=2$--56: busier stations gained more; sparse or irregular ones less ($\mu$, CV, $z$; 18 of 18 same sign)\\[3pt]
+  $\bullet$ CHARGED-SZH: only CV, at every $k$; similarity: opposite signs, no general rule\\[3pt]
+  $\bullet$ retention gain: some associations on the CHARGED pool, esp.\ CV; none significant on UrbanEV}};
+  \node[font=\scriptsize\bfseries,text=Accent,anchor=south] at (6.7,0.05) {NOT SHOWN};
+  \node[c,fill=Accent!8] at (6.7,0) {{\small $\bullet$ a \textbf{prediction} of which station should transfer, or of which should be penalised\\[12pt]
+  $\bullet$ \textbf{causation}\\[12pt]
+  $\bullet$ \textbf{independent} effects of the features\\[12pt]
+  $\bullet$ that the pooled result is not a city effect}};
+\end{tikzpicture}
+\speak{Trả lời RQ3. Được ủng hộ, ở mức liên hệ: ở mọi đơn vị đều có trạm bị transfer làm tệ hơn, 5,6 đến 19,7 phần trăm tùy đơn vị và k. Về lợi ích transfer, trên UrbanEV và năm thành phố CHARGED, với k từ 2 đến 56, trạm bận được lợi nhiều hơn, trạm thưa và thất thường được lợi ít hơn, theo ba đặc trưng trung bình, CV và tỉ lệ 0, với 18 trên 18 cặp cùng dấu. Ở Thâm Quyến chỉ CV giữ mẫu hình ở mọi k. Độ giống với hồ sơ thành phố ngược dấu nên không thành quy tắc chung. Về lợi ích retention: có một số liên hệ trên nhóm năm thành phố CHARGED, nhất là với CV, và không liên hệ nào có ý nghĩa trên UrbanEV. Không được chứng minh: đây không phải dự đoán trạm nào nên transfer hay nên bị penalty; không phải nhân quả; chưa biết hiệu ứng riêng của từng đặc trưng; và chưa loại trừ được rằng kết quả gộp là hiệu ứng thành phố. Như vậy câu trả lời là liên hệ, chưa phải quy tắc quyết định.}
+\end{frame}
+
+% ================================================================ G. DISCUSSION AND CONCLUSION
+% ---------------------------------------------------------------- G1 Component comparison (4.75)
+\setdeckpart{Discussion}
+\shortref{Thesis \S5.7, Table~5.3; Tables A.3--A.6}
+\begin{frame}{Component comparison (thesis ``ablation'')}
+\centering\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.2\textwidth}|>{\raggedright\arraybackslash}p{0.24\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{step} & \textbf{question} & \textbf{UrbanEV} & \textbf{CHARGED (5 cities)}\\\hline
+\rowcolor{Accent!8}target-only $\rightarrow$ fine-tuning & source-initialised vs target-only \emph{procedure} & $-6.7$ to $-12.3\%$ & $-18.0$ to $-35.8\%$\\\hline
+fine-tuning $\rightarrow$ frozen & is adapting needed? & $+1.9$ to $+3.8\%$ & $+6.6$ to $+19.0\%$\\\hline
+fine-tuning $\rightarrow$ L2-SP & does the penalty help? & $+0.5$ to $+2.5\%$ (n.s.\ at $k=28$) & n.s.\ $k\le7$; $+1.4$ to $+3.0\%$ $k\ge14$\\\hline
+L2-SP $\rightarrow$ adaptive & does adapting $\lambda$ help? & $-1.2$ to $-2.7\%$, $k\le14$ & $-1.5\%$ at $k=1$; $+0.2$ to $+1.4\%$, $k=2$--28\\\hline
+own $\lambda$ $\rightarrow$ other dataset's & does $\lambda$ carry over? & $-2.2$ to $-2.7\%$, $k\le7$ & $+6.0$ to $+19.1\%$, $k\le14$\\\hline
+\end{evidencetable}
+\pfourleg{Median change in station error, first to second method; negative: second is better.}
+
+\vspace{0.1cm}
+\pfourpair[1.2cm]{Accent!8}{\textbf{Row 1 is not an ablation of the initial weights}: M3 and M7 were tuned separately (CHARGED: hidden 64 vs 128).}{ResultBlue!60}{\textbf{Rows 3--5 change only $\lambda$}: one component at a time. As run, M8 beat M7 only in CHARGED-SZH ($k=2$--28); in the two units shown it was worse or n.s.}
+\speak{Bảng 5.3 của luận văn đọc các phương pháp như một chuỗi thêm bớt thành phần, luận văn gọi là ablation. Em phải đọc dòng đầu cẩn thận: từ target-only sang fine-tune không phải ablation tách riêng trọng số khởi tạo, vì M3 và M7 được tune riêng, trên CHARGED khác cả hidden size 64 và 128; nó so một quy trình khởi tạo từ source với một quy trình target-only được tune riêng. Dòng hai: bỏ adapt, tức đóng băng, làm tệ hơn 1,9 đến 3,8 phần trăm trên UrbanEV và 6,6 đến 19,0 phần trăm trên CHARGED. Các dòng 3 đến 5 chỉ đổi lambda, nên đúng là đổi một thành phần mỗi lần: thêm penalty với giá trị development làm tệ hơn hoặc không khác trên hai đơn vị trong bảng; lịch thích nghi giúp trên UrbanEV với k đến 14, trên CHARGED chỉ ở k bằng 1; và dùng lambda của dataset kia giúp trên UrbanEV nhưng hại nặng trên CHARGED. Kết luận đúng phạm vi: như đã chạy, trên UrbanEV và nhóm năm thành phố, thành phần retention không cộng thêm gì ở trạm điển hình; còn ở Thâm Quyến, M8 thắng M7 có ý nghĩa với k từ 2 đến 28, nên em không nói retention vô ích nói chung.}
+\end{frame}
+
+% ---------------------------------------------------------------- G2 Comparison with existing research (4.77)
+\shortref{Thesis \S5.6, \S2.5, Table~2.1; Banda et al.\ (2021); Yanes-Pulido \& Rodrigues; Gu et al.}
+\begin{frame}{Comparison with existing research}
+\centering\footnotesize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{6pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.22\textwidth}|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.36\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{study} & \textbf{reported} & \textbf{this thesis}\\\hline
+Banda et al., 2021 & transfer beats training from scratch after about 24--60\,h & M7 beat target-only from $k=2$; still ahead at 56 days\\\hline
+other EV transfer studies & modest gains & modest on UrbanEV and SZH; large on the pool, where target-only is weak\\\hline
+Yanes-Pulido \& Rodrigues, 2026 (preprint) & zero-shot Chronos-2 strong on UrbanEV, 3--12\,h ahead & agrees; extends to day-ahead, very short histories, six cities\\\hline
+STDeepSeek, Gu et al., 2026 (\textbf{abstract only}) & online updates regularised towards a pretrained model & suggests such a pull helps mainly where the model already fits (SZH), and only if weak; its regulariser was not examined\\\hline
+\end{evidencetable}
+
+\vspace{0.35cm}
+{\small\color{Ash}No numerical comparison: other stations, horizons and error measures.\par}
+\speak{So sánh với các nghiên cứu khác, mục 5.6. Không so sánh số được vì khác trạm, horizon và thước đo, nên chỉ so hướng kết quả. Banda và cộng sự 2021 thấy transfer bắt đầu thắng train từ đầu sau khoảng 24 đến 60 giờ; ở đây fine-tune thắng target-only từ k bằng 2, mức đầu tiên target-only train được, và vẫn hơn ở 56 ngày. Các nghiên cứu EV transfer khác báo cáo lợi ích vừa phải; ở đây lợi ích vừa phải trên UrbanEV và Thâm Quyến, lớn trên năm thành phố nơi target-only yếu, gợi ý rằng mức lợi phụ thuộc trạm tự học được tốt đến đâu. Kết quả Chronos-2 khớp với preprint của Yanes-Pulido và Rodrigues trên UrbanEV, và mở rộng sang dự báo ngày tới, lịch sử rất ngắn và sáu thành phố. Với STDeepSeek, nhóm chỉ đọc được abstract: họ cập nhật online có regularise về model pretrain. Kết quả của nhóm chỉ gợi ý rằng lực kéo như vậy giúp chủ yếu khi model đã khớp, như Thâm Quyến, và khi giữ nhẹ; nhóm không đánh giá bộ regulariser của họ.}
+\end{frame}
+
+% ---------------------------------------------------------------- G3 Choices and limits of the protocol (4.78)
+\shortref{Thesis \S5.1, \S5.5; \S4.5}
+\begin{frame}{Choices and limits of this study's protocol}
+\centering\footnotesize\renewcommand{\arraystretch}{1.08}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.42\textwidth}|>{\raggedright\arraybackslash}p{0.44\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{choice or limit} & \textbf{consequence}\\\hline
+UrbanEV $k=56$: 4 seeds (target-only non-finite for seed 3, twice) & the failure came from one method, not at random: this result depends on the runs that completed\\\hline
+one CHARGED run (seed 3, $k\in\{1,2\}$) on an L4, not a T4 & may change the last digits\\\hline
+$\lambda$ upper end often not reached ($10^{6}$) & chosen values lie far below; a wider range was not run\\\hline
+M8$'$ on UrbanEV: CHARGED values from 2 of 3 seeds & $10^{-0.125}$ at $k=1$, 14 (three seeds would give $10^{0}$, $10^{-0.5}$)\\\hline
+oracle grid on UrbanEV starts at $10^{-2}$ & best was the smallest candidate: the true optimum may lie lower\\\hline
+\end{evidencetable}
+\speak{Những lựa chọn và giới hạn của quy trình, mục 5.1 và 5.5; em chỉ nêu những điểm ảnh hưởng đến cách đọc kết quả. Một, UrbanEV ở k bằng 56 chỉ có bốn seed vì target-only cho dự báo không hữu hạn ở seed 3, hai lần; lỗi đến từ một phương pháp, không ngẫu nhiên, nên kết quả này phụ thuộc các lần chạy đã hoàn thành. Hai, một lần chạy CHARGED, seed 3 với k bằng 1 và 2, dùng GPU L4 thay T4, có thể đổi chữ số cuối. Ba, đầu trên của bracketing thường không đạt: ở mọi lần chạy development của CHARGED và 5 trong 6 lần của UrbanEV ở k bằng 28 và 56, ngay cả 10 mũ 6 vẫn phân biệt được với model đóng băng; các giá trị chọn nằm rất xa phía dưới, nhưng vùng rộng hơn không được chạy nên không khẳng định gì về nó. Bốn, M8 phẩy trên UrbanEV dùng giá trị CHARGED từ hai trong ba seed: 10 mũ trừ 0,125 ở k bằng 1 và 14, trong khi ba seed cho 10 mũ 0 và 10 mũ trừ 0,5. Năm, lưới oracle của UrbanEV bắt đầu từ 10 mũ trừ 2; vì giá trị tốt nhất là ứng viên nhỏ nhất, tối ưu thật có thể thấp hơn.}
+\end{frame}
+
+% ---------------------------------------------------------------- G4 Failure modes and limitations (4.76, 4.79)
+\shortref{Thesis \S5.5, \S6.2, Tables~A.1--A.2}
+\begin{frame}{Failure modes and limitations}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.44\textwidth}
+\small\key{Failure modes} {\footnotesize(aggregate results)}\par\smallskip
+\scriptsize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.33\linewidth}|>{\raggedright\arraybackslash}p{0.57\linewidth}|}
+\hline
+vs Chronos-2 & no trained model came close; largest gap on the pool\\\hline
+sparse, irregular stations & transfer helped least (RQ3)\\\hline
+negative transfer & 5.6--19.7\% of stations (by unit and $k$)\\\hline
+target-only, pool & never better than repeating yesterday (1.003--1.253)\\\hline
+$\lambda$ selection & too strong, especially on UrbanEV\\\hline
+\end{evidencetable}
+\end{column}
+\begin{column}{0.53\textwidth}
+\small\key{Limitations}\par\smallskip
+\scriptsize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.24\linewidth}|>{\raggedright\arraybackslash}p{0.68\linewidth}|}
+\hline
+cold start & simulated (last $k$ days of existing stations), not real openings\\\hline
+data & UrbanEV energy estimated; about 11.7\% of CHARGED filled in by the publisher; zero-error-naive stations excluded\\\hline
+$\lambda$ selection & median-based, strongest acceptable value; the weak $\lambda\approx0.1$ is seen only on untested Final curves\\\hline
+\rowcolor{Accent!8}statistics & sign test counts directions; stations treated as independent\\\hline
+\rowcolor{Accent!8}comparability & M3, M7 tuned separately (CHARGED hidden 64 vs 128); DLinear vs GRU; $\lambda$ reuse in two setups only\\\hline
+RQ3 & associations, one feature at a time; no predictive rule\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{Các chế độ thất bại và giới hạn; đây là nơi duy nhất em nêu giới hạn. Bên trái, thất bại thấy trong kết quả tổng hợp; luận văn không có nghiên cứu tình huống từng trạm. Không model đã train nào tới gần Chronos-2, khoảng cách lớn nhất ở năm thành phố. Transfer giúp ít nhất ở trạm thưa, thất thường; 5,6 đến 19,7 phần trăm trạm bị thiệt. Target-only ở năm thành phố không thắng việc lặp lại hôm qua ở k nào, 1,003 đến 1,253. Khâu chọn lambda cho giá trị quá mạnh, nhất là UrbanEV. Bên phải, giới hạn. Cold start là mô phỏng. Dữ liệu đã qua xử lý: năng lượng UrbanEV được ước tính, khoảng 11,7 phần trăm giá trị CHARGED do nhà phát hành điền vào, trạm có naive sai số 0 bị loại. Quy trình chọn lambda dựa trên trung vị và chọn giá trị mạnh nhất chấp nhận được, nên RQ2 kiểm tra L2-SP cùng quy tắc này; lambda khoảng 0,1 có ích chỉ thấy trên đường cong Final, không kiểm định. Hai dòng tô màu: sign test chỉ đếm chiều nên hiệu ứng 0,0 phần trăm vẫn có thể có ý nghĩa, và các trạm cùng thành phố không độc lập; và khả năng so sánh: M3, M7 tune riêng, hai backbone khác nhau, dùng lại lambda chỉ thử ở hai thiết lập. RQ3 chỉ là liên hệ.}
+\end{frame}
+
+% ---------------------------------------------------------------- G5 Practical implications + future work (4.80, 4.81)
+\shortref{Thesis \S6.1 (last paragraph), \S6.2, \S5.5}
+\begin{frame}{Practical implications and future work}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\small\key{In settings like those studied}\par\smallskip
+\begin{tikzpicture}[c/.style={pfourc,text width=5.6cm,minimum height=0.95cm,fill=ResultBlue!60}]
+  \node[c] at (0,0) {try a zero-shot foundation model first: it was the most accurate here};
+  \node[c] at (0,-1.1) {if a trained model is needed: plain or lightly penalised fine-tuning of a same-city model};
+  \node[c] at (0,-2.2) {expect smaller gains, and some losses, at sparse, irregular stations};
+  \node[c] at (0,-3.3) {re-select $\lambda$ for a new setup: a borrowed $\lambda$ did not carry over in the two setups tried};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small\key{Future work}\par\smallskip
+\begin{tikzpicture}[c/.style={pfourc,text width=5.45cm,minimum height=0.95cm,fill=white}]
+  \node[c] at (0,0) {\textbf{1} operator data with real opening dates};
+  \node[c] at (0,-1.1) {\textbf{2} a $\lambda$ rule on the mean error, or one preferring the weaker penalty; compared with this rule};
+  \node[c] at (0,-2.2) {\textbf{3} turn the RQ3 features into a rule; test it on new stations};
+  \node[c,fill=HeaderBlue!60] at (0,-3.3) {\textbf{4} fine-tune Chronos-2 in the same replay, with and without a retention penalty};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+
+\vspace{0.3cm}
+{\footnotesize\color{Ash}Implications are conditional on the two datasets, the held-out stations and the protocol; they are not general rules.\par}
+\speak{Ý nghĩa thực tiễn, theo mục 6.1, và em giữ đúng điều kiện: chỉ trong những thiết lập giống nghiên cứu này. Thử foundation model zero-shot trước, vì ở đây nó chính xác nhất. Nếu cần model tự train, dùng fine-tune thường hoặc có penalty nhẹ từ model cùng thành phố. Kỳ vọng lợi ích nhỏ hơn, và có trạm bị thiệt, ở trạm thưa và thất thường. Và với một thiết lập mới, nên chọn lại lambda, vì trong hai thiết lập đã thử lambda mượn không mang sang được; đây không phải quy tắc tuyệt đối là không bao giờ dùng lại. Hướng nghiên cứu tiếp, mục 6.2. Một, dữ liệu của nhà vận hành có ngày mở cửa thật, để bỏ được mô phỏng. Hai, quy tắc chọn lambda dựa trên sai số trung bình hoặc ưu tiên penalty yếu hơn, so sánh trực tiếp với quy tắc hiện tại, vì penalty yếu chọn tốt đã giúp trên CHARGED trong phân tích hồi cứu. Ba, biến các đặc trưng RQ3 thành quy tắc quyết định khi nào dùng transfer và kiểm tra trên trạm mới. Bốn, hướng hứa hẹn nhất: fine-tune chính Chronos-2 trên trạm mới trong cùng vòng replay, có và không có penalty retention.}
+\end{frame}
+
+% ---------------------------------------------------------------- G6 Final answers to three RQs (4.82)
+\setdeckpart{Conclusion}
+\shortref{Thesis \S5.3, \S6.1}
+\begin{frame}{Answers to the three research questions}
+\vspace{-0.05cm}
+\briefrow{RQ1}{Transfer beat the local options; zero-shot Chronos-2 was better still.}{fine-tuning a same-city model beat seasonal naive at every $k$ and target-only at every applicable $k$ (2--56), in all three units; a procedure comparison}
+\vspace{0.12cm}
+\briefrow{RQ2}{Holding the model near its source helped little, as run.}{tested: development-chosen L2-SP beat M7 only in CHARGED-SZH ($k=2$--28); adaptive: limited gain over fixed; $\lambda$ did not carry over to CHARGED (on UrbanEV M8$'$ beat M7 at the median station, $k\le7$, not by geometric mean). Descriptive: no consistent M9 advantage over M7; a weak $\lambda\approx0.1$ lowered geo-mean error only in retrospective curves on CHARGED}
+\vspace{0.12cm}
+\briefrow{RQ3}{The gain depends on the station.}{5.6--19.7\% of stations lose; busier stations gain more (UrbanEV, pool), only variability in SZH; retention gain: some associations on the pool, esp.\ CV, none on UrbanEV; associations, not a predictive rule}
+\speak{Trả lời ba câu hỏi, mỗi câu một dòng và đúng phạm vi. RQ1: fine-tune model cùng thành phố thắng seasonal naive ở mọi k và thắng target-only ở mọi k áp dụng được, từ 2 đến 56, trên cả ba đơn vị; đó là so sánh quy trình. Nhưng Chronos-2 zero-shot còn tốt hơn ở mọi k. RQ2: giữ model gần source, như đã chạy, giúp rất ít. Có kiểm định: L2-SP với lambda chọn trên development chỉ thắng M7 ở Thâm Quyến, k từ 2 đến 28; lịch thích nghi có lợi ích hạn chế so với cố định; lambda không mang sang được sang CHARGED, còn trên UrbanEV M8 phẩy tốt hơn M7 0,8 đến 1,0 phần trăm ở trạm trung vị với k đến 7 nhưng tệ hơn theo trung bình hình học. Chỉ mô tả: M9 không có lợi thế nhất quán so với M7; và trong phân tích hồi cứu, theo trung bình hình học, một lambda yếu khoảng 0,1 giúp trên CHARGED. RQ3: 5,6 đến 19,7 phần trăm trạm bị thiệt; trạm bận được lợi nhiều hơn trên UrbanEV và năm thành phố; ở Thâm Quyến chủ yếu độ biến thiên; với lợi ích retention có một số liên hệ trên năm thành phố, nhất là CV, và không liên hệ nào có ý nghĩa trên UrbanEV; đây là liên hệ, không phải quy tắc dự đoán. Tất cả chỉ trong hai dataset và quy trình đã nêu.}
+\end{frame}
+
+% ---------------------------------------------------------------- G7 Contributions and final conclusion (4.83, 4.84)
+\shortref{Thesis \S1.4, \S2.6, \S6.1, \S6.3; Tables 5.1--5.3}
+\begin{frame}{Contributions and final conclusion}
+\centering
+\vspace{-0.3cm}
+\begin{tikzpicture}[c/.style={pfourc,font=\footnotesize,text width=12.4cm,minimum height=0.75cm,anchor=north},node distance=0.12cm]
+  \node[c,fill=ResultBlue!60] (a) at (0,0) {\textbf{1}\enspace For a new station with 1--56 days of data, source-initialised fine-tuning (a \emph{procedure}) beat the local options, including a separately tuned target-only procedure.};
+  \node[c,fill=Accent!8,below=of a] (b) {\textbf{2}\enspace Limiting how far the model moves added little as run: a significant gain over M7 only in CHARGED-SZH; the selection rule chose penalties that were too strong.};
+  \node[c,fill=ResultBlue!60,below=of b] (c) {\textbf{3}\enspace The gain differs by station and goes with activity and variability; some stations lose.};
+  \node[c,fill=HeaderBlue!60,below=of c] (d) {\textbf{4}\enspace Zero-shot Chronos-2, without task-specific fine-tuning in this study, had the lowest geometric-mean relative error in every unit at every $k$.};
+\end{tikzpicture}
+
+\vspace{0.12cm}
+{\scriptsize\color{Ash}Gains are not attributed to the initial weights alone: M3 and M7 differ in tuned settings, and on CHARGED in hidden size.\par}
+\vspace{0.05cm}
+\pfourbox{\footnotesize\textbf{Contributed}: evidence, not a new network. One comparison across $k$ (2 datasets, 696 test stations); a map of the penalty strength and where its selection fails; a station-level analysis (associations); a cross-dataset check ($\lambda$ reuse, RQ3 signs).}
+\speak{Kết luận, gộp đóng góp và bốn ý cuối. Một, với trạm mới có từ 1 đến 56 ngày dữ liệu, quy trình fine-tune khởi tạo từ model source thắng các lựa chọn cục bộ, so với một quy trình target-only được tune riêng. Hai, giới hạn model đi xa bao nhiêu, như đã chạy, thêm rất ít: chỉ thắng M7 có ý nghĩa ở Thâm Quyến, và quy tắc chọn cho penalty quá mạnh; nên đây là kết luận về L2-SP với cách chọn này, không phải về retention nói chung. Ba, lợi ích khác nhau theo trạm, đi cùng mức hoạt động và độ biến thiên, và có trạm bị thiệt. Bốn, Chronos-2 zero-shot, không được fine-tune riêng cho tác vụ này trong nghiên cứu, đạt sai số tương đối trung bình hình học thấp nhất ở mọi k trong cả ba đơn vị. Nhóm không quy toàn bộ lợi ích cho riêng trọng số khởi tạo, vì M3 và M7 khác thiết lập tune. Đóng góp là bằng chứng, không phải mạng mới: một phép so sánh theo k giữa naive, target-only, transfer và zero-shot trên hai dataset và 696 trạm test; một bản đồ độ mạnh penalty, kể cả chỗ khâu chọn lambda hỏng, phần đường cong là hồi cứu; một phân tích theo trạm ở mức liên hệ; và một kiểm tra chéo dataset về dùng lại lambda và dấu của RQ3. Em xin kết thúc phần trình bày.}
+\end{frame}
+
+\hyphenpenalty=50 \exhyphenpenalty=50

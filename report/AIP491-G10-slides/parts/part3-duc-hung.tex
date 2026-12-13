@@ -1,0 +1,1276 @@
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+% ================================================================ PART 3 (Luong Duc Hung)
+% Forecasting models, training, transfer learning and RQ1 (checklist items 3.1-3.72).
+% Order: A model foundation -> B how it learns -> C transfer -> D tuning and selection
+% -> E baselines and design -> F metrics and statistics -> G RQ1 results.
+% Sources: thesis Ch. 2 (2.2-2.4), Ch. 4, Ch. 5 (5.1-5.3.1), App. A-B; code ev_coldstart/{model,replay,evaluate}.py,
+% tools/coldstart_tune.py, tools/coldstart_analyze.py; configs/coldstart/{tuning config, tuned-settings file}.json.
+% Figures: scratchpad/p3v3/fig_p3_v3.py (RQ1) and scratchpad/p3r2/fig_p3_r2.py (tuning, pretraining, history; values read from run artifacts).
+% Part-3 helpers (prefixed \pthree...).
+\newcommand{\pthreeillus}{{\scriptsize\color{Accent}\textit{Illustrative example, not experimental data.}}}
+\newcommand{\pthreecaveat}[1]{\par\smallskip\noindent\colorbox{Accent!8}{\parbox{\dimexpr\textwidth-2\fboxsep}{\small\color{Accent}\textbf{Caveat}\enspace\color{Ink}#1}}\par}
+\tikzset{pthreeblk/.style={draw=TableRule,line width=.45pt,align=center,inner sep=4pt,font=\small,minimum height=1.1cm,execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+         pthreeop/.style={draw=TableRule,line width=.45pt,align=center,font=\footnotesize,inner sep=2.5pt,fill=white,execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+         pthreelp/.style={pthreeop,fill=ResultBlue,draw=DeepBlue,line width=.6pt},
+         pthreeio/.style={pthreeop,fill=HeaderBlue!45},
+         pthreedim/.style={font=\scriptsize,text=Accent,inner sep=1pt},
+         pthreeback/.style={-{Latex[length=2mm]},draw=Accent,line width=.6pt,dashed}}
+
+% ---------------------------------------------------------------- A1 Requirements (3.1)
+\setdeckpart{Model foundation}
+\shortref{Thesis \S2.1, \S3.2--3.4, \S4.2, App.~B; code: model.py, replay.py}
+\begin{frame}{Seven requirements shape one network}
+\centering
+\begin{tikzpicture}[r/.style={pthreeblk,text width=7.0cm,minimum height=0.52cm,font=\footnotesize,inner sep=2.5pt,align=left,fill=Accent!6},
+                    d/.style={pthreeblk,text width=5.0cm,minimum height=0.52cm,font=\footnotesize,inner sep=2.5pt,align=left,fill=ResultBlue}]
+  \node[font=\footnotesize\bfseries,text=Accent] at (0,0.45) {the forecaster must\dots};
+  \node[font=\footnotesize\bfseries,text=DeepBlue] at (8.1,0.45) {design consequence};
+  \node[r] (a1) at (0,0)     {24 hourly kWh of day $d$, issued at the end of $d{-}1$};
+  \node[r] (a2) at (0,-0.68) {use only what is known then (replay, Part II)};
+  \node[r] (a3) at (0,-1.36) {work from $k=1$ day of history (cold start)};
+  \node[r] (a4) at (0,-2.04) {stations differ in size ($\approx360\times$ spread)};
+  \node[r] (a5) at (0,-2.72) {ignore missing hours (15.4\% of UrbanEV)};
+  \node[r] (a6) at (0,-3.40) {weights copied from source to target};
+  \node[r] (a7) at (0,-4.08) {no negative energy};
+  \node[d] (b1) at (8.1,0)     {one output vector of \textbf{24} values};
+  \node[d] (b2) at (8.1,-0.68) {input: day $d{-}1$ + calendar (32)};
+  \node[d] (b3) at (8.1,-1.36) {a short, fixed \textbf{24\,h} input for every $k$};
+  \node[d] (b4) at (8.1,-2.04) {scaled values in, $\times c_s$ out};
+  \node[d] (b5) at (8.1,-2.72) {mask as an input and in the loss};
+  \node[d] (b6) at (8.1,-3.40) {same template, source and target};
+  \node[d] (b7) at (8.1,-4.08) {clip the forecast at 0};
+  \foreach \i in {1,...,7}{\draw[flowarr] (a\i.east) -- (b\i.west);}
+\end{tikzpicture}
+
+\vspace{0.1cm}
+{\footnotesize\key{Consequence}\enspace one template for every trained method. Backbone type, hidden size and training settings are tuned per dataset (``Settings are tuned on development stations''); the head is the same code for every backbone.\par}
+\speak{Phần ba trả lời ba câu hỏi: model được chọn thế nào, model học thế nào, và chính xác cái gì được transfer. Em bắt đầu từ điều model phải làm được, rồi mới đến kiến trúc. Mỗi hàng là một yêu cầu và hệ quả thiết kế của nó. Một, phải ra 24 giá trị kWh của ngày d, đưa ra vào cuối ngày d trừ 1, nên model xuất một vector 24 số cùng lúc. Hai, chỉ được dùng thông tin có tại lúc đó, theo vòng replay Mạnh Hùng đã trình bày, nên đầu vào là ngày hôm trước dạng 24 nhân 2 cộng lịch 32 số của ngày cần dự báo. Ba, phải chạy được khi trạm mới có một ngày, nên đầu vào cố định 24 giờ cho mọi k. Bốn, một mạng dùng cho các trạm rất khác nhau về mức năng lượng: tỉ số giữa phân vị 95 và phân vị 5 của mức trung bình các trạm là khoảng 360 lần, nên vào và ra trên thang đã scale, rồi nhân lại c-s. Năm, giờ thiếu không được tính, nên mask vừa là kênh đầu vào vừa nằm trong loss. Sáu, trọng số phải chép được từ source sang target, nên source và target dùng cùng một khuôn mạng. Bảy, năng lượng không âm, nên cắt ở 0. Hệ quả: một khuôn mạng chung cho mọi phương pháp có train. Cần nói chính xác: loại backbone, hidden size và các thiết lập huấn luyện đều được tune theo từng dataset, em trình bày ở slide về tuning; phần dùng chung là cấu trúc head và cách vào ra.}
+\end{frame}
+
+% ---------------------------------------------------------------- A2 Architecture, backbone and head (3.2, 3.3)
+\shortref{Thesis \S4.2, Eq.~(4.1), Fig.~4.2; code: ev\_coldstart/model.py (forward, \_head)}
+\begin{frame}{One network: a backbone, then a head}
+\centering
+\begin{tikzpicture}[b/.style={pthreeblk,minimum height=1.3cm}]
+  \node[b,text width=2.45cm,fill=HeaderBlue!45] (in) at (0,0) {\textbf{previous day}\\{\footnotesize $\mathbf x_{s,d}\in\mathbb R^{24\times2}$\\scaled kWh + mask}};
+  \node[b,text width=2.3cm,fill=ResultBlue] (bb) at (3.5,0) {\textbf{backbone}\\{\footnotesize GRU, LSTM or DLinear}};
+  \node[b,text width=2.3cm,fill=ResultBlue] (hd) at (7.0,0) {\textbf{head}\\{\footnotesize 2 linear layers, width 64}};
+  \node[b,text width=2.45cm,fill=HeaderBlue!45] (out) at (10.55,0) {\textbf{forecast}\\{\footnotesize 24 values, $\times c_s$, clip at 0, in kWh}};
+  \node[pthreeblk,minimum height=0.55cm,inner sep=3pt,font=\footnotesize] (cal) at (7.0,-1.35) {calendar $\mathbf q_d\in\{0,1\}^{32}$};
+  \draw[flowarr] (in) -- (bb);
+  \draw[flowarr] (bb) -- node[above,pthreedim]{$\mathbf e$} (hd);
+  \draw[flowarr] (hd) -- node[above,pthreedim]{24} (out);
+  \draw[flowarr] (cal) -- (hd);
+  \node[draw=DeepBlue,dashed,line width=.55pt,fit=(bb)(hd),inner sep=6pt,label={[font=\footnotesize,text=DeepBlue]north:learned weights $\theta$ = backbone + head}] {};
+\end{tikzpicture}
+
+\vspace{0.25cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=5.9cm,minimum height=3.0cm,align=left,font=\footnotesize,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{\small Backbone}: reads the 24-hour sequence and compresses it into a feature vector $\mathbf e$.\\[3pt]
+    GRU: $\mathbf e=\mathbf h_{24}\in\mathbb R^{H}$ (last hidden state)\\
+    DLinear: $\mathbf e=[\mathbf o;\mathbf m]\in\mathbb R^{48}$\\[3pt]
+    type chosen per dataset (as are $H$ and the training settings)};
+  \node[c,fill=ResultBlue!60] at (6.6,0) {\textbf{\small Head}: turns $[\mathbf e;\mathbf q_d]$ into the 24 hourly values.\\[3pt]
+    the same code for every backbone\\
+    the calendar enters only here\\[3pt]
+    all 24 hours in one output vector};
+\end{tikzpicture}
+\speak{Đây là toàn bộ model trong một hình, đúng theo hàm forward trong model.py. Đầu vào là ngày hôm trước của trạm: ma trận 24 nhân 2, năng lượng đã scale và mask. Backbone đọc chuỗi 24 giờ đó và nén nó thành một vector đặc trưng e. Với GRU, e là trạng thái ẩn cuối cùng h-24, H số. Với DLinear, e là 24 số đầu ra của DLinear nối với 24 số mask, tức 48 số. Head là hai lớp tuyến tính rộng 64; nó nhận e nối với vector lịch q-d 32 số, và trả ra 24 số cùng lúc. Cuối cùng nhân với hệ số scale c-s của trạm và cắt ở 0 để ra kWh. Vì sao tách hai phần: loại backbone, GRU, LSTM hay DLinear, được chọn theo dataset, cùng với hidden size và các thiết lập huấn luyện; head thì cùng một đoạn code cho mọi backbone, và lịch chỉ đi vào ở head. Tập trọng số học được, ký hiệu theta, gồm backbone cộng head; đó cũng chính là thứ sẽ được transfer.}
+\end{frame}
+
+% ---------------------------------------------------------------- A3 GRU and LSTM (3.4, 3.5, 3.6)
+\shortref{Thesis \S2.2, Eq.~(2.1); Cho et al.\ (2014); Hochreiter \& Schmidhuber (1997); model.py}
+\begin{frame}{GRU and LSTM: gates decide what is kept}
+\centering\setlength{\abovedisplayskip}{2pt}\setlength{\belowdisplayskip}{2pt}
+\begin{tikzpicture}[g/.style={pthreelp,text width=1.7cm,minimum height=0.75cm,font=\footnotesize},st/.style={font=\footnotesize,inner sep=1.5pt},cc/.style={font=\footnotesize,text=Accent,inner sep=1.5pt}]
+  \node[st] (ga) at (0,0) {$\mathbf h_{t-1}$}; \node[g] (gc) at (2.4,0) {GRU cell}; \node[st] (gb) at (4.8,0) {$\mathbf h_t$};
+  \draw[flowarr] (ga)--(gc); \draw[flowarr] (gc)--(gb);
+  \node[st] (la) at (7.4,0.3) {$\mathbf h_{t-1}$}; \node[cc] (lca) at (7.4,-0.35) {$\mathbf c_{t-1}$};
+  \node[g] (lc) at (9.8,0) {LSTM cell}; \node[st] (lb) at (12.3,0.3) {$\mathbf h_t$}; \node[cc] (lcb) at (12.3,-0.35) {$\mathbf c_t$};
+  \draw[flowarr] (la)--(lc.north west|-la); \draw[flowarr,draw=Accent] (lca)--(lc.south west|-lca);
+  \draw[flowarr] (lc.north east|-lb)--(lb); \draw[flowarr,draw=Accent] (lc.south east|-lcb)--(lcb);
+  \end{tikzpicture}\par
+
+
+\vspace{0.1cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+{\small\key{GRU}: one state $\mathbf h_t$, two gates\par}
+{\scriptsize
+\[
+\begin{aligned}
+\mathbf r_t &= \sigma(W_{ir}\mathbf x_t+\mathbf b_{ir}+W_{hr}\mathbf h_{t-1}+\mathbf b_{hr})\\
+\mathbf z_t &= \sigma(W_{iz}\mathbf x_t+\mathbf b_{iz}+W_{hz}\mathbf h_{t-1}+\mathbf b_{hz})\\
+\mathbf n_t &= \tanh\!\big(W_{in}\mathbf x_t+\mathbf b_{in}+\mathbf r_t\odot(W_{hn}\mathbf h_{t-1}+\mathbf b_{hn})\big)\\
+\mathbf h_t &= (1-\mathbf z_t)\odot\mathbf n_t+\mathbf z_t\odot\mathbf h_{t-1}
+\end{aligned}
+\]}
+{\footnotesize\textbf{reset} $\mathbf r_t$: how much old state enters the candidate $\mathbf n_t$.\par
+\textbf{update} $\mathbf z_t$: $\approx1$ keep the old state, $\approx0$ take the candidate.\par}
+\end{column}
+\begin{column}{0.44\textwidth}
+{\small\key{LSTM}: state $\mathbf h_t$ + cell $\mathbf c_t$, three gates\par}
+{\scriptsize
+\[
+\begin{aligned}
+[\mathbf i_t;\mathbf f_t;\mathbf g_t;\mathbf o_t]&=W_x\mathbf x_t+\mathbf b_x+W_h\mathbf h_{t-1}+\mathbf b_h\\
+\mathbf c_t&=\sigma(\mathbf f_t)\odot\mathbf c_{t-1}+\sigma(\mathbf i_t)\odot\tanh(\mathbf g_t)\\
+\mathbf h_t&=\sigma(\mathbf o_t)\odot\tanh(\mathbf c_t)
+\end{aligned}
+\]}
+{\footnotesize\textbf{input} $\sigma(\mathbf i_t)$: how much new content is written.\par
+\textbf{forget} $\sigma(\mathbf f_t)$: how much of the cell is kept.\par
+\textbf{output} $\sigma(\mathbf o_t)$: how much of the cell is shown as $\mathbf h_t$.\par}
+\end{column}
+\end{columns}
+
+\vspace{0.05cm}
+{\scriptsize\color{Ash}Both read $\mathbf x_t$ = (scaled kWh, mask) for $t=1..24$ with the same weights, $\mathbf h_0=\mathbf c_0=\mathbf 0$; only $\mathbf h_{24}$ goes to the head. Code = PyTorch convention. Thesis Eq.~(2.1) writes a different GRU variant (reset applied before $U_h$; $\mathbf u_t$ plays $1-\mathbf z_t$); the results use the variant above.\par}
+\speak{GRU và LSTM là hai backbone hồi quy. Ý tưởng chung: đọc ngày hôm trước từng giờ và giữ một trạng thái ẩn h tóm tắt những gì đã đọc, bắt đầu từ 0. Ở mỗi giờ t, cùng một ô nhận x-t gồm năng lượng đã scale và mask, cùng trạng thái cũ, rồi tạo trạng thái mới; 24 bước dùng chung trọng số và chỉ h-24 đi vào head. Hình trên so hai ô: GRU chỉ có một trạng thái h; LSTM thêm ô nhớ c, một trạng thái thứ hai chạy riêng bên cạnh h. Bên trái là GRU đúng như code: model.py tự viết lại theo quy ước nn.GRU của PyTorch. Cổng reset r quyết định bao nhiêu trạng thái cũ đi vào ứng viên n; cổng update z quyết định giữ trạng thái cũ, z gần 1, hay lấy ứng viên, z gần 0. Bên phải là LSTM với ba cổng: input quyết định ghi bao nhiêu nội dung mới tanh của g vào ô nhớ; forget quyết định giữ bao nhiêu ô nhớ cũ; output quyết định cho bao nhiêu ô nhớ hiện ra thành h. Về GRU, phương trình 2.1 của luận văn khác code ở hai điểm: cổng u đóng vai trò 1 trừ z, và luận văn nhân cổng reset vào h trước khi nhân U-h, còn code nhân sau phép nhân ma trận như PyTorch và cuDNN. Hai biến thể này không đồng nhất về toán học; kết quả thực nghiệm là của biến thể trong code.}
+\end{frame}
+
+% ---------------------------------------------------------------- A5 DLinear (3.7)
+\shortref{Thesis \S2.2, App.~B; Zeng et al.\ (2023); code: model.py; data: UrbanEV hourly.csv, station 1830}
+\begin{frame}{DLinear: trend plus seasonal, both linear}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\centering\vspace{-0.25cm}
+\includegraphics[width=\linewidth]{Images/p3-dlinear-1830.pdf}\par
+{\scriptsize\color{Ash}Real input: UrbanEV station 1830, 30 Nov 2022, $\div\,c_s=1311.6$ (Part II); hours 11, 17, 18 missing.\par}
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\vspace{-0.35cm}
+\[
+\begin{aligned}
+\mathbf t&=\mathrm{MA}_5(\tilde{\mathbf y})\quad\text{(trend)}\\
+\mathbf s&=\tilde{\mathbf y}-\mathbf t\quad\text{(seasonal)}\\
+\mathbf o&=\mathbf t\,W_{\mathrm{tr}}+\mathbf b_{\mathrm{tr}}+\mathbf s\,W_{\mathrm{se}}+\mathbf b_{\mathrm{se}}\in\mathbb R^{24}
+\end{aligned}
+\]
+\vspace{-0.1cm}
+{\footnotesize $W\in\mathbb R^{24\times24}$: each output hour is a weighted sum of all 24 input hours; $2\times(576+24)=\mathbf{1{,}200}$ weights.\par}
+\vspace{0.15cm}
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.26\linewidth}|>{\raggedright\arraybackslash}p{0.64\linewidth}|}
+\hline
+kernel 5 & the original 25 is longer than the 24-step input; edges repeat the first and last value\\\hline
+mask & bypasses DLinear, goes to the head; missing hours enter $\mathrm{MA}_5$ as 0\\\hline
+non-linear & none (only the head's ReLU)\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{DLinear của Zeng và cộng sự 2023 đơn giản hơn nhiều. Em minh họa bằng dữ liệu thật: đầu vào để dự báo ngày 1 tháng 12 của trạm 1830, tức ngày 30 tháng 11 chia cho c-s bằng 1.311,6, đúng như phần hai. Bước một, xu hướng t là trung bình trượt tâm 5 giờ, đường xanh đậm: nó làm trơn, giữ mức cao lúc nửa đêm và thấp buổi chiều. Bước hai, phần mùa vụ s là chuỗi trừ xu hướng, hình dưới: phần dao động nhanh quanh xu hướng, ví dụ đỉnh lúc 6 giờ và 12, 13 giờ. Bước ba, mỗi phần qua một ma trận tuyến tính 24 nhân 24 cộng bias, rồi cộng lại thành 24 số: mỗi giờ đầu ra là tổng có trọng số của cả 24 giờ đầu vào. Không có hàm phi tuyến, không có trạng thái hồi quy; tổng cộng 1.200 trọng số. Kernel 5 thay cho kernel 25 gốc vì 25 dài hơn đầu vào 24 bước, theo phụ lục B; hai đầu được đệm bằng cách lặp giá trị đầu và cuối. Mask không đi qua DLinear mà nối thẳng vào head. Một chi tiết code em ghi trung thực: giờ thiếu được đưa vào trung bình trượt dưới dạng 0, như ba giờ 11, 17, 18 ở đây kéo xu hướng xuống; chỉ có mask báo cho head biết đó là giờ thiếu.}
+\end{frame}
+
+% ---------------------------------------------------------------- A6 Comparison and why three (3.8, 3.9)
+\shortref{Thesis \S2.2, \S4.2; Zeng et al.\ (2023); Hewamalage et al.\ (2021); code: model.py}
+\begin{frame}{Three candidates, and why these three}
+\centering\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.19\textwidth}|>{\raggedright\arraybackslash}p{0.21\textwidth}|>{\raggedright\arraybackslash}p{0.21\textwidth}|>{\raggedright\arraybackslash}p{0.28\textwidth}|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{GRU} & \textbf{LSTM} & \textbf{DLinear}\\\hline
+reads the 24\,h & step by step & step by step & all at once, two linear maps\\\hline
+recurrent state & $\mathbf h_t$ & $\mathbf h_t$ + cell $\mathbf c_t$ & none (still sees all 24 h)\\\hline
+gates, non-linear & 2 gates; $\sigma$, $\tanh$ & 3 gates; $\sigma$, $\tanh$ & none\\\hline
+backbone weights & 50{,}688 ($H{=}128$) & 67{,}584 ($H{=}128$) & 1{,}200 (no $H$)\\\hline
+evidence & competitive, not consistently better & same review & beat several Transformers (long horizons)\\\hline
+\end{evidencetable}
+
+\vspace{0.3cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=5.4cm,minimum height=1.5cm,font=\footnotesize,anchor=north}]
+  \node[c,fill=Accent!8] (p) at (0,0) {\textbf{\small Problem}\\no study found shows which network transfers best between stations};
+  \node[c,fill=HeaderBlue!50] (m) at (7.2,0) {\textbf{\small Method}\\tune all three with the same budget on development stations; keep the best};
+  \draw[flowarr] (p) -- (m);
+\end{tikzpicture}
+
+\vspace{0.15cm}
+{\scriptsize\color{Ash}Counts at the largest hidden size searched, $H=128$ (GRU $3H^2{+}12H$, LSTM $4H^2{+}16H$). Few weights helping with little data: plausible, not established (thesis \S2.2). Other families (e.g.\ Transformers) were not candidates; the thesis gives no separate reason.\par}
+\speak{So sánh ba ứng viên. GRU và LSTM đọc 24 giờ từng bước, có trạng thái hồi quy: GRU một trạng thái, LSTM thêm ô nhớ; cả hai có cổng và hàm phi tuyến. DLinear đọc cả 24 giờ cùng lúc qua hai ánh xạ tuyến tính; nó không có trạng thái hồi quy và không có phi tuyến, nhưng vẫn nhìn toàn bộ 24 giờ lịch sử, vì mỗi giờ đầu ra là tổng có trọng số của cả 24 giờ đầu vào. Số trọng số backbone đếm từ code với hidden lớn nhất được tìm là 128: GRU 50.688, LSTM 67.584, DLinear 1.200. Bằng chứng: mạng hồi quy cạnh tranh nhưng không luôn tốt hơn; DLinear thắng một số Transformer ở horizon dài. Vậy vì sao chọn đúng ba model này? Vấn đề: trong tài liệu nhóm rà soát, không nghiên cứu nào cho biết mạng nào transfer tốt nhất giữa các trạm sạc. Vì vậy phương pháp là tune cả ba với cùng ngân sách trên trạm development và giữ cái tốt nhất. Luận văn nói rõ: việc ít tham số giúp khi trạm có ít dữ liệu là hợp lý nhưng chưa được chứng minh. Các họ model khác như Transformer không nằm trong danh sách ứng viên, và luận văn không nêu lý do riêng cho việc đó; em không thêm lý do nào ngoài luận văn.}
+\end{frame}
+
+% ---------------------------------------------------------------- B1 Forward pass, head, scaling (3.10-3.13)
+\setdeckpart{How the model learns}
+\shortref{Thesis \S4.2, Eqs.~(3.2), (4.1); Ben Taieb et al.\ (2012); code: model.py, replay.py}
+\begin{frame}{Forward pass: tensors, head, kWh}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.93,transform shape]
+  \node[pthreeio,text width=1.75cm] (x) at (0,0) {windows\\$128\times24\times2$};
+  \node[pthreelp,text width=1.75cm] (bb) at (2.7,0) {backbone\\$\to128\times F$};
+  \node[pthreeop,text width=1.75cm] (cat) at (5.4,0) {concat\\$128\times(F{+}32)$};
+  \node[pthreeop,text width=1.6cm] (cal) at (5.4,1.1) {calendar\\$128\times32$};
+  \node[pthreelp,text width=1.75cm] (h1) at (8.1,0) {$W_1,\mathbf b_1$, ReLU\\$128\times64$};
+  \node[pthreelp,text width=1.55cm] (h2) at (10.6,0) {$W_2,\mathbf b_2$\\$128\times24$};
+  \node[pthreeio,text width=1.3cm] (L) at (12.75,0) {loss vs targets};
+  \draw[flowarr] (x) -- (bb); \draw[flowarr] (bb) -- node[above,pthreedim]{$\mathbf e$} (cat); \draw[flowarr] (cal) -- (cat);
+  \draw[flowarr] (cat) -- (h1); \draw[flowarr] (h1) -- (h2); \draw[flowarr] (h2) -- (L);
+\end{tikzpicture}
+
+\vspace{-0.12cm}
+{\scriptsize\color{Ash}One step at one station: 128 windows; $F=48$ (DLinear) or $H$ (GRU, LSTM); the station axis is omitted.\par}
+\vspace{-0.2cm}
+{\small
+\[
+\hat{\tilde y}_{s,d,1:24}=W_2\,\mathrm{ReLU}\big(W_1[\mathbf e;\mathbf q_d]+\mathbf b_1\big)+\mathbf b_2,\qquad
+\hat y_{s,d,h}=\max\big(0,\ c_s\,\hat{\tilde y}_{s,d,h}\big)
+\]}
+\vspace{-0.5cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.52\textwidth}
+\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|l|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}1830, $c_s=1311.6$ & hour 0 & hour 10 & hour 17\\\hline
+head output (scaled) & 2.40 & 0.05 & $-0.02$\\\hline
+forecast, kWh & 3{,}148 & 66 & \textbf{0}\\\hline
+\end{evidencetable}\par
+\pthreeillus\enspace{\scriptsize\color{Ash}($c_s$ real, outputs invented)}\par
+\vspace{0.02cm}
+{\scriptsize\color{Ash}$\times c_s$ and the clip apply only when a forecast is issued; the training loss uses scaled, unclipped values.\par}
+\end{column}
+\begin{column}{0.45\textwidth}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=6.0cm,minimum height=1.9cm,align=left,font=\scriptsize,inner sep=3pt,anchor=north,fill=ResultBlue}]
+  \node[c] at (0,0) {\textbf{Learned} $\theta$ (blue boxes): every $W$ and $\mathbf b$ of backbone and head; start random $U(\pm1/\sqrt{\text{fan}})$ or a copy of $\theta_{\mathrm{src}}$.\\[2pt]\textbf{Fixed}: $c_s$ (from the $k$ days), mask, calendar, layer sizes, activations, settings chosen before training.};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\speak{Model thực sự học cái gì? Hình là một lượt forward của một bước train ở một trạm, chung cho mọi backbone, với kích thước tensor trong code. Đầu vào là 128 cửa sổ, mỗi cửa sổ 24 giờ nhân 2 kênh. Backbone biến mỗi cửa sổ thành F đặc trưng, F bằng 48 với DLinear hoặc H với GRU và LSTM. Đặc trưng nối với lịch 32 số; lớp đầu của head ra 128 nhân 64 sau ReLU, lớp thứ hai ra 128 nhân 24, rồi so với giá trị thật để tính loss. Công thức bên phải đổi về kWh: nhân c-s của trạm rồi cắt ở 0 vì năng lượng không âm. Bảng là ví dụ minh họa, không phải dữ liệu thực nghiệm: c-s bằng 1.311,6 là thật của trạm 1830, ba giá trị đầu ra em đặt ra; 2,40 nhân c-s ra 3.148 kWh, 0,05 ra 66, âm 0,02 bị cắt thành 0. Xuất cả 24 giờ trong một vector, theo Ben Taieb 2012, nghĩa là sai số giờ đầu không bị đưa làm đầu vào cho giờ sau. Nhân c-s và cắt chỉ làm khi đưa ra dự báo; khi train, loss tính trên giá trị đã scale, không cắt, nên phép cắt không chặn gradient. Thứ được học, các ô xanh, là mọi ma trận W và bias b của backbone và head, ký hiệu theta; chúng bắt đầu ngẫu nhiên theo phân phối đều cộng trừ một trên căn fan, hoặc từ bản sao theta-src.}
+\end{frame}
+
+% ---------------------------------------------------------------- B3 Masked MAE and why MAE (3.14, 3.15)
+\shortref{Thesis \S4.2, \S4.3, Eq.~(4.2) with $\lambda=0$, \S5.2; code: model.py (l1\_per\_station), replay.py (\_train)}
+\begin{frame}{Train with masked MAE, score with MAE}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\small\key{Loss of station $s$ in one step} (as in code)
+\[
+\mathcal L_s(\theta_s)=\frac{\sum_{i=1}^{128}\sum_{h=1}^{24}m_{i,h}\,\big|\hat{\tilde y}_{i,h}(\theta_s)-\tilde y_{i,h}\big|}{\max\big(1,\ \sum_{i,h}m_{i,h}\big)}
+\]
+{\footnotesize\color{Ash}$i$: window in the batch; $h$: target hour; $m_{i,h}=1$ if the actual is valid. The thesis writes the same as a mean over the valid set $C$. Target-only, fine-tuning and pretraining: no penalty ($\lambda=0$).\par}
+\vspace{0.2cm}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.5\linewidth}|>{\raggedright\arraybackslash}p{0.36\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{1830, one step} & \textbf{cells}\\\hline
+$128\times24$ target cells & 3{,}072\\\hline
+target day 30 Nov (hours 11, 17, 18 missing) & 21 of 24 count\\\hline
+missing cell & adds 0, not counted\\\hline
+\end{evidencetable}
+\end{column}
+\begin{column}{0.44\textwidth}
+\small\key{Why MAE}\par\smallskip
+\begin{tikzpicture}[c/.style={pthreeblk,text width=5.6cm,minimum height=0.95cm,align=left,font=\footnotesize,inner sep=3pt}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{same as the evaluation}: methods are scored by MAE};
+  \node[c,fill=ResultBlue!60] at (0,-1.1) {\textbf{same minimiser}: for one station, scaled MAE $=$ kWh MAE$/c_s$ (same cells, $c_s$ fixed, no clipping)};
+  \node[c,fill=ResultBlue!60] at (0,-2.2) {\textbf{robust}: a few extreme hours do not dominate};
+  \node[c,fill=ResultBlue!60] at (0,-3.3) {\textbf{targets the median}: it minimises expected absolute error};
+\end{tikzpicture}\par
+\vspace{0.1cm}
+{\scriptsize errors $(1,1,1,10)$: MAE 3.25, MSE 25.75 (the 10 alone gives 25 of it).\enspace\pthreeillus\par}
+\end{column}
+\end{columns}
+\speak{Model học bằng cách giảm một loss. Loss trong code là MAE có mask tính riêng cho từng trạm: tổng sai số tuyệt đối trên các ô đích hợp lệ của 128 cửa sổ, chia cho số ô hợp lệ; m bằng 1 khi giá trị thật hợp lệ, 0 khi thiếu. Luận văn viết cùng công thức dưới dạng trung bình trên tập C, phương trình 4.2 với lambda bằng 0; target-only, fine-tuning và pretrain không có phạt, L2-SP thuộc phần bốn. Ví dụ trạm 1830: một bước có 128 nhân 24 bằng 3.072 ô đích; ngày 30 tháng 11 thiếu giờ 11, 17, 18 nên chỉ đóng góp 21 ô, ô thiếu cộng 0 và không được đếm. Vì sao MAE? Một, đó là thước đo chấm mọi phương pháp, mục 4.2. Hai, với một trạm, c-s cố định, cùng các ô và không cắt ở 0, MAE trên thang scale bằng MAE kWh chia c-s nên cùng một dự báo làm nhỏ cả hai; điều kiện này không còn đúng tuyệt đối ở đánh giá vì dự báo cuối bị cắt ở 0, và khi pretrain nhiều trạm thì mỗi trạm có c-s riêng nên loss gộp không bằng MAE kWh gộp. Ba, theo mục 5.2 vài giờ cực trị không chi phối MAE: bốn sai số 1, 1, 1, 10 cho MAE 3,25 nhưng MSE 25,75, riêng số 10 góp 25. Bốn, dự báo làm nhỏ sai số tuyệt đối kỳ vọng là trung vị, cùng lý do Chronos-2 lấy trung vị.}
+\end{frame}
+
+% ---------------------------------------------------------------- B4 Derivative and subgradient (3.16, 3.17)
+\shortref{Thesis \S4.3, Eq.~(4.3); code: PyTorch autograd of abs (gradient 0 at 0)}
+\begin{frame}{$|x|$ has slope $\pm1$, and a subgradient at 0}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.44\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.92]
+  \draw[->,Ash,line width=.4pt] (-2.4,0) -- (2.6,0) node[right,font=\small,text=Ink] {$x$};
+  \draw[->,Ash,line width=.4pt] (0,-1.0) -- (0,2.5) node[above,font=\small,text=Ink] {$|x|$};
+  \draw[DeepBlue,line width=1.4pt] (-2.2,2.2) -- (0,0) -- (2.2,2.2);
+  \node[font=\footnotesize,text=DeepBlue,anchor=east] at (-1.75,1.2) {slope $-1$};
+  \node[font=\footnotesize,text=DeepBlue,anchor=west] at (1.75,1.2) {slope $+1$};
+  \foreach \s in {-0.8,-0.4,0.4,0.8} \draw[Accent,line width=.5pt,dashed] (-1.1,-1.1*\s) -- (1.1,1.1*\s);
+  \draw[Accent,line width=1pt] (-1.3,0) -- (1.3,0);
+  \fill[Accent] (0,0) circle (2.4pt);
+  \node[font=\scriptsize,text=Accent,anchor=north west] at (0.15,-0.55) {any slope in $[-1,1]$};
+\end{tikzpicture}\par
+{\scriptsize\color{Ash}$x=\hat{\tilde y}-\tilde y$ (forecast minus actual, scaled)\par}
+\end{column}
+\begin{column}{0.53\textwidth}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.7\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{error $x$} & \textbf{$\partial|x|/\partial x$}\\\hline
+$x>0$ & $+1$: forecast too high, push it down\\\hline
+$x<0$ & $-1$: forecast too low, push it up\\\hline
+$x=0$ & no derivative; \textbf{subgradient}: any value in $[-1,1]$; PyTorch uses \textbf{0}\\\hline
+$m_{i,h}=0$ & 0: a missing cell gives no gradient\\\hline
+\end{evidencetable}
+
+\vspace{0.3cm}
+{\small\key{So}\enspace each valid cell with a non-zero error sends a gradient of fixed size $1/N$ ($N$ = valid cells) to its own forecast, in the right direction, whatever the size of its error. That is the output gradient; the weight update also depends on $\partial\hat y/\partial\theta$ and on Adam.\par}
+\end{column}
+\end{columns}
+\speak{Để giảm loss cần đạo hàm. Hàm trị tuyệt đối có đồ thị chữ V. Với x là dự báo trừ giá trị thật: khi x dương, dự báo quá cao, đạo hàm bằng cộng 1, nghĩa là đẩy dự báo xuống; khi x âm, đạo hàm bằng trừ 1, đẩy lên. Tại đúng x bằng 0, đồ thị có góc nhọn nên không có đạo hàm. Ở đó dùng subgradient: mọi đường thẳng có độ dốc từ trừ 1 đến cộng 1 đi qua gốc đều nằm dưới đồ thị, các đường đứt màu cam; ta được chọn một giá trị trong đoạn đó, và PyTorch chọn 0. Với ô bị mask thì gradient bằng 0 vì ô đó nhân với m bằng 0. Hệ quả, nói chính xác: loss là trung bình trên N ô hợp lệ, nên mỗi ô hợp lệ có sai số khác 0 gửi một gradient có độ lớn cố định 1 chia N, đúng chiều, tới dự báo của chính nó, bất kể sai số lớn hay nhỏ; ô có sai số đúng bằng 0 thì cho 0 theo quy ước của PyTorch. Đây là gradient theo đầu ra. Bước cập nhật trọng số còn phụ thuộc đạo hàm của dự báo theo trọng số và phụ thuộc Adam, nên không phải mỗi ô đẩy trọng số một lượng cố định. Tính chất gradient cố định này là lý do MAE ít bị chi phối bởi giờ cực trị, và MAE vẫn tối ưu được bằng lan truyền ngược.}
+\end{frame}
+
+% ---------------------------------------------------------------- B5 Chain rule and backprop (3.18, 3.19)
+\shortref{Thesis \S4.3, Eq.~(4.3); code: model.py (forward), replay.py (\_backward\_step, autograd)}
+\begin{frame}{Chain rule gives every weight its gradient}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.38\textwidth}
+\small\key{Chain rule}, one weight\par\smallskip
+\begin{tikzpicture}[c/.style={pthreeblk,text width=4.6cm,minimum height=0.55cm,font=\footnotesize,inner sep=2.5pt}]
+  \node[c,fill=ResultBlue!60] (a) at (0,0) {$\hat y=w\,x$;\enspace $w=2$, $x=3$, actual $y=4$};
+  \node[c] (b) at (0,-0.85) {$\hat y=6$;\enspace $L=|6-4|=2$};
+  \node[c,minimum height=1.25cm] (c) at (0,-2.05) {$\dfrac{\partial L}{\partial w}=\underbrace{\dfrac{\partial L}{\partial\hat y}}_{\operatorname{sign}(2)=+1}\cdot\underbrace{\dfrac{\partial\hat y}{\partial w}}_{x=3}=3$};
+  \node[c,fill=HeaderBlue!45] (d) at (0,-3.25) {gradient $>0$ $\Rightarrow$ decrease $w$};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c); \draw[flowarr] (c)--(d);
+\end{tikzpicture}\par
+\pthreeillus
+\end{column}
+\begin{column}{0.59\textwidth}
+\small\key{Backpropagation} in the real network\par\smallskip
+\centering
+\begin{tikzpicture}[n/.style={pthreeop,text width=1.15cm,minimum height=0.65cm}]
+  \node[n,fill=Accent!10] (L) at (0,0) {loss};
+  \node[n,fill=ResultBlue] (h2) at (-2.05,0) {$W_2$};
+  \node[n] (r) at (-4.1,0) {ReLU};
+  \node[n,fill=ResultBlue] (h1) at (-6.15,0) {$W_1$};
+  \node[n,fill=ResultBlue,text width=1.5cm] (bb) at (-6.15,-1.3) {backbone};
+  \draw[pthreeback] (L) -- node[above,pthreedim]{$\delta$} (h2);
+  \draw[pthreeback] (h2) -- (r); \draw[pthreeback] (r) -- (h1); \node[pthreedim,anchor=north] at (r.south) {only $a>0$ passes};
+  \draw[pthreeback] (h1) -- node[right,pthreedim]{$\partial\mathcal L/\partial\mathbf e$} (bb);
+  \node[font=\scriptsize,text=Ash,anchor=west,text width=3.9cm] at (-4.9,-1.3) {GRU: back through all 24 steps; DLinear: two matrices};
+\end{tikzpicture}\par
+\raggedright
+{\small\[
+\frac{\partial\mathcal L}{\partial W_2[j,h]}=\frac{1}{|C|}\sum_{i}m_{i,h}\,\underbrace{\operatorname{sign}\big(\hat{\tilde y}_{i,h}-\tilde y_{i,h}\big)}_{\delta_{i,h}}\,\underbrace{\mathrm{ReLU}(a_{i,j})}_{z_{i,j}}
+\]}
+{\scriptsize\color{Ash}From Eq.~(4.3); $|C|$: valid cells in the batch (code: $\max(1,\cdot)$); $a_{i,j}$: unit $j$ of the first head layer before ReLU. One backward pass gives the partial derivatives for every weight of $\theta$.\par}
+\end{column}
+\end{columns}
+\speak{Từ đạo hàm của loss theo dự báo đến đạo hàm theo từng trọng số là quy tắc dây chuyền. Ví dụ bên trái là minh họa, không phải dữ liệu thực nghiệm: dự báo y-mũ bằng w nhân x, w bằng 2, x bằng 3, giá trị thật 4. Dự báo 6, loss 2. Đạo hàm loss theo dự báo là dấu của sai số, cộng 1; đạo hàm dự báo theo w là x bằng 3; nhân lại được 3. Gradient dương nghĩa là phải giảm w. Trong mạng thật, lan truyền ngược áp dụng đúng quy tắc này theo thứ tự ngược với forward. Tín hiệu delta, tức dấu sai số của từng ô, đi từ loss về W-2; qua ReLU chỉ những đơn vị có giá trị dương mới cho gradient đi qua; rồi qua W-1 về đặc trưng e và vào backbone. Với GRU, gradient còn đi ngược qua cả 24 bước thời gian; với DLinear chỉ qua hai ma trận. Công thức bên phải là đạo hàm theo một trọng số của W-2, suy ra từ phương trình 4.3: trung bình trên các ô hợp lệ của dấu sai số nhân với giá trị đơn vị ẩn z sau ReLU. PyTorch autograd tính đạo hàm theo mọi trọng số của theta trong một lượt backward.}
+\end{frame}
+
+% ---------------------------------------------------------------- B6 Adam (3.20)
+\shortref{Kingma \& Ba (2015); thesis \S4.2, \S4.3, Table~4.3; code: replay.py (\_adam: torch.optim.Adam)}
+\begin{frame}{Adam scales every weight's step separately}
+\centering\small
+\vspace{-0.2cm}
+\[
+\begin{aligned}
+\mathbf m_t&=\beta_1\mathbf m_{t-1}+(1-\beta_1)\,\mathbf g_t, &
+\mathbf v_t&=\beta_2\mathbf v_{t-1}+(1-\beta_2)\,\mathbf g_t^{2},\\
+\hat{\mathbf m}_t&=\mathbf m_t/(1-\beta_1^{t}), &
+\hat{\mathbf v}_t&=\mathbf v_t/(1-\beta_2^{t}), &
+\theta_t&=\theta_{t-1}-\eta\,\hat{\mathbf m}_t/\big(\sqrt{\hat{\mathbf v}_t}+\epsilon\big)
+\end{aligned}
+\]
+\vspace{-0.1cm}
+{\footnotesize\color{Ash}$\mathbf g_t$: gradient at step $t$; element-wise. Code: PyTorch defaults $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$, no weight decay.\par}
+
+\vspace{0.2cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=3.9cm,minimum height=1.65cm,align=left,font=\footnotesize,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{\small $\mathbf m$: direction}\\running mean of the gradient; batch noise partly cancels};
+  \node[c,fill=ResultBlue!60] at (4.4,0) {\textbf{\small $\mathbf v$: scale}\\dividing by $\sqrt{\hat{\mathbf v}}$ rescales each weight's step; typically $\lesssim\eta$; at step 1 each weight with a non-zero gradient moves by $\approx\eta\,\mathrm{sign}(g)$};
+  \node[c,fill=ResultBlue!60] at (8.8,0) {\textbf{\small $1-\beta^t$: start}\\removes the bias of $\mathbf m_0=\mathbf v_0=\mathbf 0$ in early steps};
+\end{tikzpicture}
+
+\vspace{0.3cm}
+{\small\key{Where it is used}\enspace source pretraining: $\eta=10^{-3}$, 2{,}048 windows per step; new station: tuned $\eta$, 128 windows per step (``Settings were locked before the Final run'').\par}
+\speak{Gradient chỉ cho hướng; bước đi bao xa do optimizer Adam của Kingma và Ba 2015 quyết định. Ở mỗi bước t, m là trung bình trượt của gradient, v là trung bình trượt của bình phương gradient; cả hai được hiệu chỉnh độ lệch vì bắt đầu từ 0; rồi mỗi trọng số di chuyển một lượng learning rate eta nhân m-mũ chia căn v-mũ. Mọi phép tính theo từng phần tử, nên mỗi trọng số có bước riêng. Code dùng mặc định của PyTorch: beta1 0,9, beta2 0,999, epsilon 10 mũ trừ 8, không weight decay. Ý nghĩa: m cho hướng, nhiễu giữa các batch triệt tiêu một phần; v cho thang đo, chia cho căn v-mũ đổi thang bước của từng trọng số: bước thường có độ lớn không quá cỡ eta và không phụ thuộc nhiều vào gradient lớn hay nhỏ; chỉ ở bước đầu tiên, khi m-mũ bằng g và v-mũ bằng g bình phương, bước mới xấp xỉ đúng eta theo dấu của g; các bước sau không nhất thiết bằng eta; hệ số 1 trừ beta mũ t sửa độ lệch ở các bước đầu. Chỗ dùng: pretrain source dùng eta cố định 10 mũ trừ 3 với 2.048 cửa sổ mỗi bước; ở trạm mới, eta được tune, 128 cửa sổ mỗi bước, giá trị cụ thể ở slide cấu hình huấn luyện.}
+\end{frame}
+
+% ---------------------------------------------------------------- B7 Worked update step (3.21)
+\shortref{Kingma \& Ba (2015); thesis \S4.3; code: model.py, replay.py; $\eta$: tuned-settings file}
+\begin{frame}{Worked example: one complete update step}
+\centering
+\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|c|>{\raggedright\arraybackslash}p{0.13\textwidth}|>{\raggedright\arraybackslash}p{0.5\textwidth}|>{\raggedright\arraybackslash}p{0.2\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{\#} & \textbf{step} & \textbf{computation} & \textbf{result}\\\hline
+1 & forward & $\hat y_h=w\,x_h$, $w=2$, $\mathbf x=(3,1)$ & $\hat{\mathbf y}=(6,\,2)$\\\hline
+2 & mask & actual $\mathbf y=(4,\,5)$, mask $\mathbf m=(1,\,0)$ & only hour 1 counts\\\hline
+3 & loss & $|6-4|\cdot1\,/\,1$ & $L=2$\\\hline
+4 & derivative & $\partial L/\partial\hat y_1=\operatorname{sign}(+2)$;\enspace $\partial L/\partial\hat y_2=0$ (masked) & $+1$,\enspace $0$\\\hline
+5 & chain rule & $g=(+1)\cdot x_1+0\cdot x_2$ & $g=3$\\\hline
+6 & Adam, $t=1$ & $m=0.1\cdot3=0.3$, $v=0.001\cdot9=0.009$; $\hat m=m/0.1$, $\hat v=v/0.001$ & $\hat m=3$, $\hat v=9$\\\hline
+7 & update & $w\gets2-\eta\,\hat m/(\sqrt{\hat v}+\epsilon)=2-1.1\times10^{-4}\cdot3/3$ & $w=1.99989$\\\hline
+8 & check & $\hat y_1=3\times1.99989=5.99967$ & $L=1.99967<2$\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}\pthreeillus\enspace{\scriptsize\color{Ash}Only $\eta=1.1\times10^{-4}$ is real (UrbanEV fine-tuning, tuned).\par}
+
+\vspace{0.15cm}
+\begin{tikzpicture}
+\node[draw=DeepBlue,fill=ResultBlue!60,line width=.45pt,text width=13.0cm,align=left,inner sep=4pt,font=\footnotesize] {\textbf{The real step} (UrbanEV fine-tuning): the same 8 lines run at once for every weight of $\theta$ at each station; the loss averages up to $128\times24=3{,}072$ valid cells; at the \emph{first} step each weight moves by about $\eta\cdot\operatorname{sign}(g)$; later steps need not be of size $\eta$.};
+\end{tikzpicture}
+\speak{Ghép tất cả thành một bước cập nhật hoàn chỉnh. Đây là ví dụ minh họa, không phải dữ liệu thực nghiệm; chỉ learning rate là thật, của fine-tuning UrbanEV. Một trọng số w bằng 2, hai giờ đầu vào 3 và 1. Bước 1, forward: dự báo 6 và 2. Bước 2, mask: giá trị thật 4 và 5, nhưng giờ thứ hai thiếu nên mask bằng 0, chỉ giờ một được tính. Bước 3, loss bằng 2 chia 1 ô hợp lệ, bằng 2. Bước 4, đạo hàm theo dự báo: dấu của cộng 2 là cộng 1; giờ bị mask có đạo hàm 0. Bước 5, quy tắc dây chuyền: gradient bằng cộng 1 nhân 3, bằng 3. Bước 6, Adam ở bước đầu: m bằng 0,1 nhân 3, v bằng 0,001 nhân 9; sau hiệu chỉnh m-mũ bằng 3 và v-mũ bằng 9. Bước 7, cập nhật: w trừ eta nhân 3 chia 3, tức w giảm đúng bằng eta, còn 1,99989. Bước 8, kiểm tra: dự báo giảm còn 5,99967, loss giảm còn 1,99967. Mỗi bước rất nhỏ, nên cần nhiều bước. Ở bước thật trên UrbanEV, đúng tám dòng này chạy đồng thời cho mọi trọng số của theta ở mỗi trạm; loss lấy trung bình trên tối đa 3.072 ô hợp lệ; và chỉ ở bước đầu mỗi trọng số di chuyển khoảng eta theo dấu của gradient, không phụ thuộc độ lớn gradient; các bước sau không nhất thiết có độ lớn eta.}
+\end{frame}
+
+% ---------------------------------------------------------------- C1 Source pretraining and checkpoint (3.22, 3.23)
+\setdeckpart{Transfer}
+\shortref{Thesis \S4.2, Tables~3.3, 4.3; code: replay.py (pretrain\_steps); run manifests (pretrain\_loss)}
+\begin{frame}{Source pretraining gives one $\theta_{\mathrm{src}}$ per city}
+\centering
+\begin{tikzpicture}[c/.style={pthreeblk,minimum height=0.7cm,font=\footnotesize}]
+  \node[c,text width=3.9cm,fill=HeaderBlue!40] (a) at (0,0) {source stations of one city, before $T_0$};
+  \node[c,text width=5.6cm] (b) at (5.4,0) {random start; masked MAE, Adam, $\eta=10^{-3}$, 2{,}048 windows per step};
+  \node[c,text width=3.0cm,fill=ResultBlue] (c) at (10.5,0) {\textbf{$\theta_{\mathrm{src}}$ of the city}};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c);
+\end{tikzpicture}
+
+\vspace{-0.15cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\footnotesize\key{How many steps}\par\smallskip
+$\text{steps}=\Big\lceil\text{passes}\times\dfrac{N_{\text{src}}\,P}{2{,}048}\Big\rceil$,\quad $P=2{,}184-48+1=2{,}137$ window positions per station; passes = expected coverage (random draws with replacement)\par\smallskip
+UrbanEV: $\lceil 2\times949\times2{,}137/2{,}048\rceil=\lceil1{,}980.5\rceil=\mathbf{1{,}981}$\par
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering\vspace{-0.2cm}
+\includegraphics[width=\linewidth]{Images/p3-pretrain-loss.pdf}
+\end{column}
+\end{columns}
+
+\vspace{-0.25cm}
+\scriptsize\renewcommand{\arraystretch}{0.85}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|l|c|c|c|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{city} & \textbf{UrbanEV} & \textbf{AMS} & \textbf{JHB} & \textbf{LOA} & \textbf{MEL} & \textbf{SPO} & \textbf{SZH}\\\hline
+source stations $N_{\text{src}}$ & 949 & 671 & 23 & 138 & 37 & 24 & 506\\\hline
+passes (tuned) & 2 & 8 & 8 & 8 & 8 & 8 & 8\\\hline
+steps & 1{,}981 & 5{,}602 & 192 & 1{,}152 & 309 & 201 & 4{,}224\\\hline
+\end{evidencetable}\par
+\vspace{0.03cm}
+{\scriptsize\color{Ash}Curves: one logged batch (UrbanEV final run seed 4; CHARGED development run seed 2). $\theta_{\mathrm{src}}$: in memory, re-trained per seed.\par}
+\speak{Transfer bắt đầu từ pretrain. Với mỗi thành phố, nhóm train một model source trên các trạm source của thành phố đó, chỉ dữ liệu trước T0, mỗi trạm scale bằng c của chính nó. Bắt đầu từ trọng số ngẫu nhiên, tối thiểu MAE có mask bằng Adam, learning rate cố định 10 mũ trừ 3, mỗi bước rút ngẫu nhiên 2.048 cửa sổ. Số bước trong code, hàm pretrain_steps, bằng số lượt nhân số vị trí cửa sổ chia 2.048, làm tròn lên. Trước T0 có 2.184 giờ, cửa sổ dài 48 giờ nên mỗi trạm có 2.137 vị trí cửa sổ; ô thiếu do mask xử lý, cửa sổ không bị bỏ. UrbanEV: 2 nhân 949 nhân 2.137 chia 2.048 bằng 1.980,5, làm tròn lên 1.981, khớp số bước trong manifest của run final seed 4. Vì các cửa sổ được rút ngẫu nhiên có hoàn lại, một lượt chỉ là độ phủ kỳ vọng: không phải mọi cửa sổ được thấy đúng một lần mỗi lượt. Hình là loss của một batch tại các bước được log: UrbanEV từ run final seed 4, CHARGED từ một run development seed 2 cùng thiết lập; loss giảm từ khoảng 1 xuống 0,16 đến 0,55, đây không phải sai số đánh giá. Về checkpoint: theta-src của mỗi thành phố giữ trong bộ nhớ, pretrain lại cho mỗi seed nên final có 5 model source mỗi thành phố, code không ghi ra đĩa; mỗi trạm mới đọc model của đúng thành phố mình.}
+\end{frame}
+
+% ---------------------------------------------------------------- C2 What is and is not transferred (3.24, 3.25)
+\shortref{Thesis \S4.1, \S4.2; code: replay.py (replay\_neural, \_adam), model.py (init\_params), coldstart\_e2e.py}
+\begin{frame}{What exactly is transferred, and what is not}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\small\key{Transferred: every tensor of $\theta_{\mathrm{src}}$}\par\smallskip
+\scriptsize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|l|l|l|}
+\hline
+\rowcolor{HeaderBlue}\textbf{part} & \textbf{tensor in code} & \textbf{shape}\\\hline
+GRU & \texttt{w\_input}, \texttt{w\_hidden} & $2\times3H$, $H\times3H$\\\hline
+ & \texttt{b\_input}, \texttt{b\_hidden} & $3H$, $3H$\\\hline
+DLinear & \texttt{w\_trend}, \texttt{w\_seasonal} & $24\times24$ each\\\hline
+ & \texttt{b\_trend}, \texttt{b\_seasonal} & $24$ each\\\hline
+head & \texttt{w\_head1}, \texttt{b\_head1} & $(F{+}32)\times64$, $64$\\\hline
+ & \texttt{w\_head2}, \texttt{b\_head2} & $64\times24$, $24$\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}
+{\scriptsize\color{Ash}All of them, backbone and head; a fresh copy per new station; no layer frozen (except the frozen baseline). Counts: ``UrbanEV: DLinear, tensor by tensor'' and ``CHARGED: GRU, tensor by tensor''.\par}
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\key{Not transferred}\par\smallskip
+\scriptsize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.33\linewidth}|>{\raggedright\arraybackslash}p{0.53\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{item} & \textbf{at the new station}\\\hline
+source data & never seen again\\\hline
+scale $c_s$ & from its own $k$ days\\\hline
+optimiser state & a new Adam: $\mathbf m=\mathbf v=\mathbf 0$\\\hline
+calendar & its own city and dates\\\hline
+other cities' models & never: own city only\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+{\scriptsize\color{Ash}Settings (backbone, lr, steps) are shared choices made on development stations, not learned from the source.\par}
+\end{column}
+\end{columns}
+
+\vspace{0.25cm}
+{\small\key{Transfer here} = the starting point of all weights, nothing else.\par}
+\speak{Đây là câu trả lời chính xác cho câu hỏi cái gì được transfer. Bên trái là toàn bộ các tensor trọng số của model source, đúng tên biến trong code, với kích thước theo H: với GRU là ma trận đầu vào 2 nhân 3H, ma trận hồi quy H nhân 3H và hai bias 3H; với DLinear là hai ma trận 24 nhân 24 và hai bias; và head gồm lớp F cộng 32 sang 64 và lớp 64 sang 24, mỗi lớp có bias. Tất cả đều được chép, cả backbone lẫn head; số lượng cụ thể, 7.944 và 62.552 trọng số, em đưa ở các slide kiến trúc cuối của phần tuning. Mỗi trạm mới nhận một bản sao riêng; trong các phương pháp transfer không lớp nào bị đóng băng, trừ baseline đóng băng là trường hợp cực đoan. Bên phải là những thứ không transfer. Dữ liệu source: trạm mới không bao giờ thấy lại. Hệ số scale: tính lại từ k ngày của chính trạm. Trạng thái optimizer: trạm mới bắt đầu một Adam mới, m và v bằng 0. Lịch và ngày lễ: của thành phố và ngày của chính trạm. Và trạm không bao giờ nhận model của thành phố khác. Các thiết lập như backbone, learning rate, số bước là lựa chọn chung đã làm trên trạm development, không phải thứ học từ source. Tóm lại: transfer ở đây là điểm xuất phát của toàn bộ trọng số, không gì khác.}
+\end{frame}
+
+% ---------------------------------------------------------------- C3 M3, M5, M7 (3.26, 3.27, 3.28)
+\shortref{Thesis \S2.3, \S4.1, \S4.3, \S4.5, Table~4.1; code: replay.py (Variant); tuned-settings file}
+\begin{frame}{M3, M5, M7: how they start and update}
+\centering
+\begin{tikzpicture}[yscale=0.64]
+  \node[font=\small\bfseries,anchor=east] at (-0.3,1.6) {M3};
+  \fill[Ash] (0,1.6) circle (3pt); \node[font=\scriptsize,anchor=south] at (0,1.68) {random};
+  \foreach \x/\y in {2.2/1.75,4.4/1.85,6.6/1.9,8.8/1.95}{\fill[Accent] (\x,\y) circle (3pt);}
+  \draw[flowarr] (0.15,1.62) -- (2.05,1.74); \draw[flowarr] (2.35,1.76) -- (4.25,1.84); \draw[flowarr] (4.55,1.86) -- (6.45,1.9); \draw[flowarr] (6.75,1.91) -- (8.65,1.95);
+  \node[font=\small\bfseries,anchor=east] at (-0.3,0.6) {M5};
+  \fill[DeepBlue] (0,0.6) circle (3pt); \node[font=\scriptsize,anchor=south] at (0,0.68) {$\theta_{\mathrm{src}}$};
+  \foreach \x in {2.2,4.4,6.6,8.8}{\fill[DeepBlue] (\x,0.6) circle (3pt);}
+  \draw[Rule,dashed] (0.15,0.6) -- (8.65,0.6);
+  \node[font=\small\bfseries,anchor=east] at (-0.3,-0.4) {M7};
+  \fill[DeepBlue] (0,-0.4) circle (3pt); \node[font=\scriptsize,anchor=south] at (0,-0.32) {$\theta_{\mathrm{src}}$};
+  \foreach \x/\y in {2.2/-0.25,4.4/-0.15,6.6/-0.08,8.8/-0.02}{\fill[Accent] (\x,\y) circle (3pt);}
+  \draw[flowarr] (0.15,-0.38) -- (2.05,-0.26); \draw[flowarr] (2.35,-0.24) -- (4.25,-0.16); \draw[flowarr] (4.55,-0.14) -- (6.45,-0.08); \draw[flowarr] (6.75,-0.07) -- (8.65,-0.02);
+  \foreach \x/\l in {2.2/day 1,4.4/day 2,6.6/day 3,8.8/\dots}{\node[font=\scriptsize,text=Ash] at (\x,-0.85) {\l};}
+\end{tikzpicture}
+
+\vspace{-0.1cm}
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.1\textwidth}|>{\raggedright\arraybackslash}p{0.21\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.2\textwidth}|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{start} & \textbf{updated} & \textbf{settings} & \textbf{role}\\\hline
+M3 target-only & random & all weights, daily; $k\ge2$ only & own tuning (CHARGED: \textbf{hidden 64}) & negative-transfer comparison\\\hline
+M5 frozen & $\theta_{\mathrm{src}}$ & never ($\lambda\to\infty$): no adaptation & none & source only\\\hline
+\rowcolor{ResultBlue}M7 fine-tuning & $\theta_{\mathrm{src}}$ & all weights, daily, $\lambda=0$ & tuned for M7 (CHARGED: hidden 128) & transfer method of RQ1\\\hline
+\end{evidencetable}
+
+\vspace{0.05cm}
+{\footnotesize\color{Accent}\textbf{M7 vs M3} compares the source-initialised procedure with a separately tuned target-only procedure (own lr and steps; CHARGED also hidden 128 vs 64), not the initial weights alone.\par}
+{\footnotesize\color{Ash}$k=1$ is excluded by design: M3's first forecast would come from random weights, while M7 starts training at $\tau=1$ and forecasts day 0 with $\theta_{\mathrm{src}}$.\par}
+\speak{Từ đây có ba cách bắt đầu và cập nhật, minh họa bằng đường đi của trọng số qua các ngày. M3, target-only: bắt đầu từ trọng số ngẫu nhiên, chỉ học trên dữ liệu trạm mới, cập nhật mọi trọng số mỗi ngày; chỉ chạy từ k bằng 2: loại k bằng 1 là quyết định thiết kế, vì dự báo đầu tiên của M3 sẽ đến từ trọng số ngẫu nhiên, trong khi M7 ở k bằng 1 bắt đầu train từ tau bằng 1 và dự báo ngày 0 bằng theta-src. M3 được tune riêng với cùng ngân sách, nên có learning rate và số bước riêng, và trên CHARGED nó ra hidden size 64. Vai trò: so sánh về negative transfer. M5, đóng băng: dùng nguyên theta-src, không bao giờ cập nhật; về toán là lambda tiến ra vô cùng, trong code thực hiện bằng cách khôi phục trọng số sau mỗi lần train. Dữ liệu trạm mới chỉ làm đầu vào dự báo và để tính c-s. M7, fine-tuning: bắt đầu từ theta-src, cập nhật mọi trọng số mỗi ngày, không phạt. Một câu em phải nói chính xác: so M7 với M3 là so quy trình dự báo khởi tạo từ source với một quy trình target-only được tune riêng, khác learning rate, số bước, và trên CHARGED khác cả hidden 128 so với 64; nó không tách riêng được giá trị của trọng số ban đầu.}
+\end{frame}
+
+% ---------------------------------------------------------------- C4 Initial training and daily updates (3.29, 3.30)
+\shortref{Thesis \S4.3, Alg.~2, Table~4.3; code: replay.py (replay\_neural); tuned-settings file}
+\begin{frame}{Initial training, then daily updates}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \i/\l in {0/$\tau=0$,1/$\tau=1$,2/$\tau=2$,3/$\cdots$,4/$\tau=89$}{\node[font=\small] at (\i*2.6+1.6,1.0) {\l};}
+  \foreach \i/\c/\t in {0/HeaderBlue!70/{\textbf{initial} block},1/ResultBlue/{daily block},2/ResultBlue/{daily block},4/ResultBlue/{daily block}}{
+    \node[draw=TableRule,fill=\c,minimum width=2.3cm,minimum height=0.55cm,font=\footnotesize] at (\i*2.6+1.6,0.35) {\t};
+    \node[draw=TableRule,fill=Accent!12,minimum width=2.3cm,minimum height=0.5cm,font=\footnotesize] at (\i*2.6+1.6,-0.3) {forecast, score};}
+  \node at (3*2.6+1.6,0.05) {$\cdots$};
+  \node[font=\footnotesize,anchor=east] at (0.3,0.35) {train};
+  \node[font=\footnotesize,anchor=east] at (0.3,-0.3) {then};
+\end{tikzpicture}
+
+\vspace{0.2cm}
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{M7, tuned (Table 4.3)} & \textbf{initial} & \textbf{daily} & \textbf{steps, $k\ge2$} & \textbf{steps, $k=1$}\\\hline
+UrbanEV (90 days) & 50 & 20 & $50+89\times20=1{,}830$ & $50+88\times20=1{,}810$\\\hline
+CHARGED (92 days) & 200 & 10 & $200+91\times10=1{,}110$ & $200+90\times10=1{,}100$\\\hline
+\end{evidencetable}\par
+{\scriptsize\color{Ash}Each step: 128 windows per station. M3 uses its own blocks (UrbanEV 100/10, CHARGED 100/20).\par}
+
+\vspace{0.25cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=6.0cm,minimum height=1.3cm,align=left,font=\footnotesize,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{initial block} on the first day with $\ge1$ window: $k\ge2$ at $\tau=0$; $k=1$ at $\tau=1$ (day 0 is forecast by $\theta_{\mathrm{src}}$ unchanged)};
+  \node[c,fill=ResultBlue!60] at (6.75,0) {\textbf{daily block} on every later day, on all windows known so far; then the forecast of day $\tau$};
+\end{tikzpicture}
+\speak{Sau khi chép trọng số, trạm mới được train trong vòng replay hằng ngày. Ngày đầu tiên có ít nhất một cửa sổ train, model chạy một khối bước ban đầu lớn; mỗi ngày sau chạy một khối bước hằng ngày nhỏ hơn, trên mọi cửa sổ đã biết, rồi mới dự báo ngày tau và chấm điểm. Với k từ 2 trở lên, ngày tau bằng 0 đã có cửa sổ nên khối ban đầu chạy ngay. Với k bằng 1, ngày 0 chưa có cửa sổ nào, nên dự báo ngày đầu dùng nguyên theta-src, và khối ban đầu chạy ở tau bằng 1; điều này đúng theo cờ adapted trong code. Con số thật theo bảng 4.3: fine-tuning UrbanEV chạy 50 bước ban đầu và 20 bước mỗi ngày; qua 90 ngày là 50 cộng 89 nhân 20, tức 1.830 bước, mỗi bước 128 cửa sổ; với k bằng 1 là 1.810. CHARGED chạy 200 bước ban đầu và 10 bước mỗi ngày, tổng 1.110 bước qua 92 ngày. Target-only có khối riêng của nó: 100 và 10 trên UrbanEV, 100 và 20 trên CHARGED.}
+\end{frame}
+
+% ---------------------------------------------------------------- C5 Optimizer state and data accumulation (3.31)
+\shortref{Thesis \S4.3 (last paragraph), Table~4.3; code: replay.py (replay\_neural, \_train)}
+\begin{frame}{Training continues on all data so far}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\small\key{Optimiser state: kept}\par\smallskip
+\begin{tikzpicture}[c/.style={pthreeblk,text width=6.4cm,minimum height=0.6cm,align=left,font=\footnotesize,inner sep=3pt}]
+  \node[c,fill=HeaderBlue!45] (a) at (0,0) {new Adam: $\mathbf m=\mathbf v=\mathbf 0$, $t=0$};
+  \node[c] (b) at (0,-1.0) {day 0: 50 steps $\Rightarrow t=50$};
+  \node[c] (c) at (0,-2.0) {day 1: same $\mathbf m,\mathbf v$; $t=70$};
+  \node[c] (d) at (0,-3.0) {never reset; last day $t=1{,}830$};
+  \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(c); \draw[flowarr] (c)--(d);
+\end{tikzpicture}\par
+\vspace{0.1cm}
+{\scriptsize\color{Ash}UrbanEV M7, $k\ge2$; element-wise Adam over many stations = one per station; $1-0.9^{50}\approx0.995$. Skipped steps: mixed precision, \S4.6.\par}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small\key{Training data: accumulate}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{1830, $k=7$} & \textbf{hours known} & \textbf{windows $P$}\\\hline
+$\tau=0$ (1 Dec) & 168 & 121\\\hline
+$\tau=1$ & 192 & 145\\\hline
+$\tau=89$ & 2{,}304 & 2{,}257\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+{\footnotesize each step draws 128 of the $P$ windows \textbf{uniformly, with replacement}: an old day is as likely to be sampled as yesterday. \key{Data retention}: no window is removed or down-weighted.\par}
+\vspace{0.15cm}
+{\footnotesize\color{Accent}\textbf{Not the same as knowledge retention}: the weights are free to drift away from what $\theta_{\mathrm{src}}$ learned, which Part IV (L2-SP) controls.\par}
+\end{column}
+\end{columns}
+
+\speak{Luận văn viết ở đoạn cuối mục 4.3 và bảng 4.3: trạng thái optimizer được giữ qua các ngày. Trong replay.py, Mỗi lần replay tạo một Adam mới trước vòng lặp ngày, m và v bằng 0, bộ đếm t bằng 0. Code gom nhiều trạm vào một optimizer, nhưng Adam tính theo từng phần tử nên tương đương mỗi trạm một Adam riêng. Adam không bao giờ được tạo lại trong vòng ngày, nên ngày sau tiếp tục với đúng m, v của ngày trước. Với fine-tuning UrbanEV, k từ 2: sau ngày đầu t bằng 50, sau ngày thứ hai 70, đến ngày cuối 1.830. Sau 50 bước, 1 trừ 0,9 mũ 50 xấp xỉ 0,995, nên hiệu chỉnh độ lệch gần như hết tác dụng. Về dữ liệu: dữ liệu train tích lũy. Với trạm 1830, k bằng 7: ngày 1 tháng 12 biết 168 giờ, 121 cửa sổ; ngày sau 192 giờ, 145 cửa sổ; đến ngày cuối 2.304 giờ, 2.257 cửa sổ. Mỗi bước rút 128 cửa sổ đều và có hoàn lại từ toàn bộ P cửa sổ, nên một ngày cũ có xác suất được chọn như hôm qua; nên đây là giữ lại dữ liệu: không cửa sổ nào bị loại bỏ hay giảm trọng số. Cần tách điều này khỏi giữ lại tri thức: các trọng số vẫn có thể trôi xa khỏi những gì model source đã học, vì không có gì kéo chúng về theta-src ở fine-tuning thường; việc giữ tri thức đó chính là điều L2-SP ở phần bốn kiểm soát. Tóm lại mỗi ngày tiếp tục quá trình train của ngày trước trên toàn bộ dữ liệu đến lúc đó, không bắt đầu lại.}
+\end{frame}
+
+% ---------------------------------------------------------------- D1 Why tune, search space, budget (3.32, 3.34, 3.35)
+\setdeckpart{Tuning and selection}
+\shortref{Thesis \S4.2, \S4.6, Table~4.3, App.~B; code: tuning config (search), tools/coldstart\_tune.py}
+\begin{frame}{Settings are tuned on development stations}
+\centering
+\begin{tikzpicture}[c/.style={pthreeblk,text width=4.1cm,minimum height=1.65cm,align=left,font=\footnotesize,anchor=north}]
+  \node[c,fill=Accent!8] at (0,0) {\textbf{no default fits}: few windows per station; pretraining $\ne$ adaptation};
+  \node[c,fill=Accent!8] at (4.6,0) {\textbf{fair comparison}: each backbone and M3 get their own tuned settings};
+  \node[c,fill=Accent!8] at (9.2,0) {\textbf{no test data}: every choice made on development stations};
+\end{tikzpicture}
+
+\vspace{0.12cm}
+\footnotesize\renewcommand{\arraystretch}{0.97}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.27\textwidth}|>{\raggedright\arraybackslash}p{0.33\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{setting} & \textbf{search space} & \textbf{why it matters}\\\hline
+backbone & GRU, LSTM, DLinear & one study each (below)\\\hline
+adaptation learning rate $\eta$ & log-uniform $[10^{-4},10^{-2}]$ & step size at the station\\\hline
+hidden size $H$ & $\{32,64,128\}$ & capacity (unused by DLinear)\\\hline
+initial / daily steps & $\{50,100,200\}$ / $\{5,10,20\}$ & first fit / each new day\\\hline
+pretraining passes & $\{1,2,4,8\}$ & how long $\theta_{\mathrm{src}}$ is trained\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}
+\begin{tikzpicture}
+\node[draw=DeepBlue,fill=ResultBlue!60,line width=.45pt,text width=13.4cm,align=left,inner sep=4pt,font=\footnotesize] {\textbf{Budget per dataset}: 4 studies (M7 with each of 3 backbones; M3 once, on the M7 backbone) $\times$ 15 trials, seed 0; 50 hashed development stations; $k\in\{2,7,28\}$. A compute budget (App.~B), \textbf{not a proven optimum}.};
+\end{tikzpicture}\par
+\speak{Phần tuning trả lời câu hỏi model được chọn thế nào. Vì sao phải tune? Một, không có giá trị mặc định nào chắc chắn hợp: trạm mới có rất ít cửa sổ, bước học hay số bước hợp với pretrain chưa chắc hợp với adapt. Hai, để so sánh công bằng: mỗi backbone và M3 phải có thiết lập tốt nhất của riêng nó, không bị ép dùng thiết lập của phương pháp khác. Ba, không được đụng dữ liệu test: mọi lựa chọn làm trên trạm development, trước khi chạy final. Không gian tìm kiếm, theo bảng 4.3 và file cấu hình tuning: backbone là một trong ba loại, mỗi loại một study riêng; learning rate khi adapt, log-uniform từ 10 mũ trừ 4 đến 10 mũ trừ 2; hidden size 32, 64 hay 128, không có tác dụng với DLinear; số bước ban đầu 50, 100, 200; số bước hằng ngày 5, 10, 20; và số lượt pretrain 1, 2, 4, 8. Vì vậy cái được chọn không chỉ là backbone mà còn cả hidden size và các thiết lập huấn luyện. Ngân sách mỗi dataset: bốn study, M7 với ba backbone và M3 một study trên backbone của M7; mỗi study 15 trial, seed 0; 50 trạm development chọn bằng hash; ba mức k là 2, 7, 28. Theo phụ lục B, đó là ngân sách tính toán, không phải một điểm tối ưu đã được chứng minh. Cố định, không tune: head rộng 64, learning rate pretrain 10 mũ trừ 3, và kích thước batch.}
+\end{frame}
+
+% ---------------------------------------------------------------- D2 TPE (3.33)
+\shortref{Thesis \S4.6, Eq.~(4.9); Bergstra et al.\ (2011); Akiba et al.\ (2019); code: coldstart\_tune.py; optuna 5.1.0}
+\begin{frame}{TPE guides only the last 5 of 15 trials}
+\centering
+\vspace{-0.3cm}
+\[
+\ell(x)=p\big(x\mid y<y^{*}\big),\qquad g(x)=p\big(x\mid y\ge y^{*}\big),\qquad
+x_{\text{next}}=\arg\max_x\ \frac{\ell(x)}{g(x)}
+\]
+\vspace{-0.15cm}
+{\footnotesize\color{Ash}$x$: a setting; $y$: its score (lower is better); $y^{*}$: threshold splitting finished trials into better and worse.\par}
+
+\vspace{0.1cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=2.55cm,minimum height=1.0cm,font=\footnotesize}]
+  \node[c,fill=HeaderBlue!45] (s) at (0,0) {\textbf{trials 0--9}\\random draws};
+  \node[c] (a) at (3.2,0) {split finished trials at $y^*$};
+  \node[c] (b) at (6.4,0) {fit densities $\ell(x)$, $g(x)$};
+  \node[c,fill=ResultBlue!60] (d) at (9.6,0) {\textbf{trials 10--14}\\best $\ell/g$ of 24 candidates};
+  \draw[flowarr] (s)--(a); \draw[flowarr] (a)--(b); \draw[flowarr] (b)--(d);
+  \draw[flowarr] (d.south) -- ++(0,-0.3) -| node[pos=0.25,below,font=\scriptsize,text=Ash]{after each trial} (a.south);
+\end{tikzpicture}
+
+\vspace{0.15cm}
+\footnotesize\renewcommand{\arraystretch}{0.97}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.44\textwidth}|>{\raggedright\arraybackslash}p{0.44\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{Optuna defaults (code sets the seed only)} & \textbf{with 15 trials}\\\hline
+\texttt{n\_startup\_trials} = 10 & only the last 5 trials are proposed by TPE\\\hline
+better group = best $\lceil0.1\,n\rceil$ trials & 1 trial after 10; 2 trials after 11--14\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}
+{\footnotesize\color{Accent}TPE is a search tool, not a result: with 5 guided trials and no random-search comparison, \textbf{no benefit over random search is shown}.\par}
+\speak{TPE, Tree-structured Parzen Estimator, của Bergstra 2011, trong thư viện Optuna. Sau mỗi trial, TPE chia các trial đã xong thành nhóm tốt, có điểm dưới ngưỡng y-sao, và nhóm kém; ước lượng mật độ của các thiết lập trong nhóm tốt là l của x, trong nhóm kém là g của x; rồi thử thiết lập có tỉ số l chia g lớn nhất, tức giống các trial tốt và khác các trial kém. Phạm vi tìm kiếm cố định trước, TPE chỉ quyết định thử điểm nào bên trong. Chi tiết thật của code: coldstart_tune.py tạo TPESampler chỉ với seed bằng 0, mọi tham số khác là mặc định của Optuna. Mặc định của Optuna, phiên bản ghi trong manifest, là 10 trial khởi động ngẫu nhiên, nên với ngân sách 15 trial, các trial số 0 đến 9 là ngẫu nhiên và chỉ 5 trial cuối, số 10 đến 14, do TPE đề xuất; mỗi lần nó rút 24 ứng viên và chọn ứng viên có l chia g lớn nhất. Nhóm tốt mặc định là 10 phần trăm trial tốt nhất làm tròn lên, nên sau 10 trial nhóm tốt chỉ có 1 trial, sau 11 đến 14 trial có 2. Em nói thẳng về giới hạn: TPE ở đây là một công cụ tìm kiếm trong ngân sách nhỏ. Nhóm không chạy so sánh với random search nên không có bằng chứng TPE tốt hơn random search; slide sau cho thấy trial thắng của UrbanEV nằm trong 10 trial ngẫu nhiên.}
+\end{frame}
+
+% ---------------------------------------------------------------- D3 One trial and its score (3.36, 3.37)
+\shortref{Thesis \S4.6, \S5.2, App.~B; code: coldstart\_tune.py (objective, tuning\_mask); tuning config}
+\begin{frame}{A trial's score is the mean log error ratio to M1}
+\centering\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=2.9cm,minimum height=0.9cm,font=\footnotesize,anchor=north,inner sep=2.5pt}]
+  \node[c,fill=ResultBlue] (a) at (0,0) {\textbf{1 propose}: $\eta$, $H$, steps, passes};
+  \node[c] (b) at (3.55,0) {\textbf{2 pretrain}: $\theta_{\mathrm{src}}$ per city (cached)};
+  \node[c] (c) at (7.1,0) {\textbf{3 replay} method $m$: 50 stations, $k\in\{2,7,28\}$};
+  \node[c,fill=HeaderBlue!45] (d) at (10.65,0) {\textbf{4 score}: mean log ratio vs M1};
+  \draw[flowarr] (a.east |- 0,-0.5)--(b.west |- 0,-0.5); \draw[flowarr] (b.east |- 0,-0.5)--(c.west |- 0,-0.5); \draw[flowarr] (c.east |- 0,-0.5)--(d.west |- 0,-0.5);
+\end{tikzpicture}
+
+\small
+\[
+\text{score}(m)=\frac13\sum_{k\in\{2,7,28\}}\ \frac1{50}\sum_{s=1}^{50}\log\frac{\mathrm{MAE}^{(k)}_{m,s}}{\mathrm{MAE}^{(k)}_{\mathrm{M1},s}}\qquad\text{(lower is better)}
+\]
+{\footnotesize\color{Ash}$m$: the method being tuned (M7 with one backbone, or M3). MAE over the whole replay on scored cells; M1 = daily naive.\par}
+
+\vspace{0.05cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\key{Reading the score}\par\smallskip
+\footnotesize
+$-0.3892$ (UrbanEV, M7 with DLinear): $e^{-0.3892}=0.68$, a geometric-mean error $0.68\times$ that of ``repeat yesterday'' (see ``Relative MAE and the geometric mean'').
+\end{column}
+\begin{column}{0.47\textwidth}
+\key{What it is, and is not}\par\smallskip
+\footnotesize
+the final-evaluation measure, on 50 development stations (CHARGED: 19 in Shenzhen).\par\smallskip
+\textbf{Is not}: test data, a multi-seed result, or a proven optimum (one seed, 15 trials)
+\end{column}
+\end{columns}
+\speak{Một trial chạy những gì, theo đúng hàm objective trong coldstart_tune.py. Bước 1, TPE đề xuất một bộ: learning rate, hidden size, số bước ban đầu, số bước hằng ngày, số lượt pretrain. Bước 2, pretrain model source cho mỗi thành phố với bộ đó; vì learning rate pretrain cố định, model source được cache theo hidden size và số lượt, trial sau trùng thì dùng lại. Bước 3, replay phương pháp m trên 50 trạm tuning, cho từng k bằng 2, 7, 28, suốt giai đoạn đánh giá, seed 0. Bước 4, chấm điểm. Công thức viết cho một phương pháp m bất kỳ: m là M7 với một trong ba backbone, hoặc M3 trong study riêng của nó. Với mỗi k, lấy trung bình trên 50 trạm của log tỉ số MAE của m so với MAE của naive theo ngày M1 tại cùng trạm, trên đúng các ô được chấm; rồi lấy trung bình ba mức k. Càng thấp càng tốt. Đọc con số âm 0,3892, điểm tốt nhất của DLinear trên UrbanEV: e mũ âm 0,3892 bằng 0,68, nghĩa là trên 50 trạm tuning và ba mức k, sai số trung bình hình học bằng 0,68 lần luật lặp lại hôm qua; em định nghĩa trung bình hình học ở slide về sai số tương đối. Đây cùng loại thước đo với đánh giá cuối, nhưng tính trên 50 trạm development. Trên CHARGED, 19 trong 50 trạm tuning ở Thâm Quyến, luận văn có ghi. Theo phụ lục B, 15 trial, 50 trạm và ba mức k là ngân sách tính toán, không phải một điểm tối ưu đã được chứng minh.}
+\end{frame}
+
+% ---------------------------------------------------------------- D4 Real trial history (3.37)
+\shortref{Code: coldstart\_tune.py; trials.csv and manifest.json of the 8 tuning runs (UrbanEV M7 DLinear shown)}
+\begin{frame}{UrbanEV: the winning trial was a random one}
+\centering
+\vspace{-0.2cm}
+\includegraphics[width=0.9\textwidth]{Images/p3-tune-history.pdf}\par
+\vspace{0.05cm}
+\raggedright\footnotesize
+\key{Winner \#9} (random; right panel: UE = UrbanEV, CH = CHARGED): $\eta=1.09\times10^{-4}$, 50 / 20 steps, 2 passes; cost 1{,}981 pretraining steps + 150 replays of 1{,}830 steps. TPE trials 10--14: best $-0.3875$, none better.\par\smallskip
+{\color{Accent}\textbf{All 8 studies}: the best trial came in the TPE phase in 6, in the random phase in 2; with no random-only control, a TPE advantage is \textbf{not shown}.\par}
+\speak{Hình trái là toàn bộ 15 trial của study UrbanEV, fine-tuning M7, DLinear, đọc từ file trials.csv của run; manifest của run có mã SHA-256 trùng với mã ghi trong tuned-settings file. Vùng xanh nhạt là 10 trial khởi động ngẫu nhiên, đánh số 0 đến 9; ô vuông đỏ là 5 trial do TPE đề xuất. Đường xanh đậm là điểm tốt nhất cho đến thời điểm đó. Trial thắng là số 9, một trial ngẫu nhiên: learning rate 1,09 nhân 10 mũ trừ 4, hidden 64 nhưng DLinear không dùng, 50 bước ban đầu, 20 bước mỗi ngày, 2 lượt pretrain; nó pretrain 1.981 bước và chạy 150 lần replay, tức 50 trạm nhân 3 mức k, mỗi lần 1.830 bước; điểm âm 0,3892. Năm trial TPE cho từ âm 0,3804 đến âm 0,3875, không trial nào tốt hơn; khoảng cách giữa trial ngẫu nhiên tốt nhất và trial TPE tốt nhất là 0,0016. Hình phải cho thấy trial tốt nhất của cả tám study, đọc từ trials.csv của từng study. Ở UrbanEV, trial thắng của fine-tuning DLinear và của target-only đều nằm trong giai đoạn ngẫu nhiên; nhưng ở UrbanEV với GRU và LSTM, và ở cả bốn study CHARGED, trial tốt nhất nằm trong giai đoạn TPE: tổng cộng 6 trên 8 study. Em không rút ra rằng TPE tốt hơn random search: nhóm không chạy một nhánh chỉ gồm trial ngẫu nhiên để so sánh, và chênh lệch giữa các trial tốt nhất rất nhỏ. Trial thắng ở mỗi study được chọn để dùng cho các phương pháp sau.}
+\end{frame}
+
+% ---------------------------------------------------------------- D5 Backbone selection (3.38, 3.39, 3.40)
+\shortref{Thesis \S4.2, \S4.6, App.~B; tuned-settings file (objectives, rule); 8 tuning manifests}
+\begin{frame}{Backbones chosen: DLinear and GRU}
+\centering\vspace{-0.2cm}
+\includegraphics[width=0.97\textwidth]{Images/p3-backbone-scores.pdf}\par
+{\scriptsize\color{Ash}Best score of 15 trials (printed); bar = error relative to M1 ($e^{\text{score}}$), shorter is better. Rule: lowest score wins; the simpler backbone (DLinear $<$ GRU $<$ LSTM) only in an exact tie.\par}
+\vspace{0.1cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=6.5cm,minimum height=1.5cm,anchor=north,align=left,font=\footnotesize}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{UrbanEV $\rightarrow$ DLinear}: margin to LSTM $0.0078$ ($<1\%$ in error); one seed, 50 stations, 15 trials. Chosen by the rule; \textbf{not evidence} that DLinear is better};
+  \node[c,fill=ResultBlue!60] at (7.1,0) {\textbf{CHARGED $\rightarrow$ GRU, $H=128$}: margin to DLinear $0.0216$ ($\approx2\%$ in error): a clearer lead, still one seed and no test; used by every trained method of the dataset};
+\end{tikzpicture}
+\speak{Kết quả chọn backbone, lấy từ file tuned-settings file và manifest của tám study. Mỗi thanh là điểm tốt nhất trong 15 trial của một backbone; chiều dài thanh là e mũ điểm, tức sai số tương đối so với M1; M1 là đường nét đứt ở 1. UrbanEV: DLinear âm 0,3892, LSTM âm 0,3813, GRU âm 0,3801; cả ba đều khoảng 0,68 lần naive. CHARGED: GRU âm 0,2998, DLinear âm 0,2783, LSTM âm 0,2672. Thanh cam là study riêng của target-only: 0,74 lần naive trên UrbanEV, 0,96 trên CHARGED, tức target-only trên CHARGED gần như không hơn naive ngay cả trên trạm tuning. Quy tắc được cố định trước: điểm thấp nhất thắng; chỉ khi hòa đúng tuyệt đối, sai số cho phép bằng 0, mới ưu tiên model đơn giản hơn theo thứ tự DLinear, GRU, LSTM. Vì sao UrbanEV chọn DLinear? Vì nó có điểm thấp nhất, nhưng chỉ hơn LSTM 0,0078 trên thang log, dưới 1 phần trăm sai số, từ một seed, 50 trạm, 15 trial. Đó là lựa chọn theo quy tắc, không phải bằng chứng DLinear tốt hơn. Vì sao CHARGED chọn GRU hidden 128? Khoảng cách tới DLinear là 0,0216, khoảng 2 phần trăm sai số, rõ hơn, nhưng vẫn từ một seed và chưa kiểm định. Backbone được chọn rồi dùng cho mọi phương pháp có train của dataset đó.}
+\end{frame}
+
+% ---------------------------------------------------------------- D6 DLinear final architecture (3.41)
+\shortref{Thesis \S4.2, Fig.~4.2, Table~4.3; code: model.py; tuned-settings file}
+\begin{frame}{UrbanEV: DLinear, tensor by tensor}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.92,transform shape]
+  \node[pthreeio,text width=1.45cm] (in) at (0,0) {previous day\\$\mathbf x_{s,d}$\\$24\times2$};
+  \node[pthreeop,text width=1.75cm] (ma) at (2.45,0.72) {moving avg.\\kernel 5};
+  \node[pthreeop,text width=1.75cm] (sub) at (2.45,-0.72) {energy $-$ trend};
+  \node[pthreelp,text width=2.1cm] (lt) at (4.95,0.72) {trend linear\\$24{\to}24$: \textbf{600}};
+  \node[pthreelp,text width=2.1cm] (ls) at (4.95,-0.72) {seasonal linear\\$24{\to}24$: \textbf{600}};
+  \node[pthreeop,circle,inner sep=1pt] (plus) at (6.6,0) {$+$};
+  \node[pthreeop,text width=1.55cm] (cat) at (8.1,0) {concat\\$24{+}24{+}32$\\$=80$};
+  \node[pthreeop,text width=2.2cm] (cal) at (8.1,1.45) {calendar $\mathbf q_d$: 32};
+  \node[pthreelp,text width=1.9cm] (h1) at (10.25,0) {linear $80{\to}64$,\\ReLU: \textbf{5{,}184}};
+  \node[pthreelp,text width=1.6cm] (h2) at (12.4,0) {linear $64{\to}24$\\\textbf{1{,}560}};
+  \node[pthreeio,text width=1.85cm] (out) at (12.4,-1.45) {$\times c_s$, $\max(0,\cdot)$\\24 kWh};
+  \coordinate (j) at (0.95,0);
+  \draw[line width=.6pt,draw=DeepBlue] (in.east) -- (j);
+  \draw[flowarr] (j) |- (ma.west);
+  \draw[flowarr] (j) |- (sub.west);
+  \draw[flowarr] (ma) -- node[right,pthreedim]{trend} (sub);
+  \draw[flowarr] (ma) -- (lt);
+  \draw[flowarr] (sub) -- (ls);
+  \draw[flowarr] (lt.east) -| (plus.north);
+  \draw[flowarr] (ls.east) -| (plus.south);
+  \draw[flowarr] (plus) -- (cat);
+  \draw[flowarr] (in.south) |- node[pos=0.72,below,pthreedim]{mask 24: bypasses DLinear} (8.1,-1.5) -- (cat.south);
+  \draw[flowarr] (cal) -- (cat);
+  \draw[flowarr] (cat) -- (h1);
+  \draw[flowarr] (h1) -- (h2);
+  \draw[flowarr] (h2) -- (out);
+  \node[draw=DeepBlue,dashed,line width=.5pt,fit=(lt)(ls),inner sep=3pt,label={[font=\scriptsize,text=DeepBlue]north:backbone 1{,}200}] {};
+  \node[draw=DeepBlue,dashed,line width=.5pt,fit=(h1)(h2),inner sep=3pt,label={[font=\scriptsize,text=DeepBlue]north:head 6{,}744}] {};
+\end{tikzpicture}
+
+\vspace{0.05cm}
+{\scriptsize\color{Ash}Blue: learned weights; white: fixed operations. Backbone $2\times(24\cdot24+24)=1{,}200$; head $64(F{+}32)+64+64\cdot24+24$ with $F=48$: $5{,}184+1{,}560=6{,}744$.\par}
+\vspace{0.05cm}
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.12\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}$\theta$: \textbf{7{,}944 weights} & \textbf{start} & \textbf{transferred} & \textbf{updated}\\\hline
+M7 fine-tuning & $\theta_{\mathrm{src}}$ & all 7{,}944 & all, daily\\\hline
+M5 frozen & $\theta_{\mathrm{src}}$ & all 7{,}944 & none (no adaptation)\\\hline
+M3 target-only & random & none & all, daily\\\hline
+\end{evidencetable}
+\speak{Kiến trúc cuối của UrbanEV, từng tensor, để trả lời câu hỏi vì sao những con số này. Đầu vào 24 nhân 2. Kênh năng lượng 24 số vào DLinear: trung bình trượt kernel 5 cho xu hướng, năng lượng trừ xu hướng cho phần mùa vụ; hai phép này không có trọng số. Mỗi phần qua một lớp tuyến tính 24 sang 24: ma trận 24 nhân 24 bằng 576 cộng bias 24, tức 600; hai lớp là 1.200, đó là backbone. Kênh mask 24 số đi vòng qua DLinear, nối cùng 24 số đầu ra và 32 số lịch thành 80. Head: lớp 80 sang 64 có ReLU, 80 nhân 64 cộng 64 bằng 5.184; lớp 64 sang 24, 64 nhân 24 cộng 24 bằng 1.560; head 6.744. Tổng theta 7.944; công thức chung của head là 64 nhân F cộng 32, cộng 64, cộng 64 nhân 24, cộng 24, với F bằng 48. Bảng dưới trả lời ba câu: bắt đầu từ đâu, transfer bao nhiêu, cập nhật bao nhiêu. M7 bắt đầu từ theta-src, chép cả 7.944, cập nhật toàn bộ mỗi ngày. M5 chép cả 7.944 và không adapt gì. M3 bắt đầu ngẫu nhiên với cùng kích thước, không transfer gì. Learning rate và số bước của từng phương pháp nằm ở slide cấu hình huấn luyện. Ở UrbanEV, M3 và M7 cùng kiến trúc vì hidden size không có tác dụng với DLinear.}
+\end{frame}
+
+% ---------------------------------------------------------------- D7 GRU final architecture (3.42)
+\shortref{Thesis \S4.2, Table~4.3; code: model.py (\_gru\_state, \_head); tuned-settings file}
+\begin{frame}{CHARGED: GRU, tensor by tensor}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.92,transform shape,g/.style={pthreelp,text width=0.85cm,minimum height=0.85cm}]
+  \node[pthreeio,text width=1.45cm] (in) at (0,0) {previous day\\$\mathbf x_{s,d}$\\$24\times2$};
+  \node[g] (g1) at (2.2,0) {GRU\\[-2pt]{\tiny $t=1$}};
+  \node[g] (g2) at (3.6,0) {GRU\\[-2pt]{\tiny $t=2$}};
+  \node[font=\small] (dots) at (4.75,0) {$\cdots$};
+  \node[g] (g24) at (5.9,0) {GRU\\[-2pt]{\tiny $t=24$}};
+  \node[pthreeop,text width=1.55cm] (cat) at (7.95,0) {concat\\$128{+}32$\\$=160$};
+  \node[pthreeop,text width=2.2cm] (cal) at (7.95,1.45) {calendar $\mathbf q_d$: 32};
+  \node[pthreelp,text width=1.75cm] (h1) at (10.2,0) {linear\\$160{\to}64$, ReLU\\\textbf{10{,}304}};
+  \node[pthreelp,text width=1.5cm] (h2) at (12.3,0) {linear\\$64{\to}24$\\\textbf{1{,}560}};
+  \node[pthreeio,text width=1.85cm] (out) at (12.3,-1.5) {$\times c_s$, $\max(0,\cdot)$\\24 kWh};
+  \node[pthreedim] (h0) at (1.15,0.9) {$\mathbf h_0=\mathbf 0$};
+  \draw[flowarr] (h0) -- (g1.north west);
+  \draw[flowarr] (in) -- (g1);
+  \draw[flowarr] (g1) -- (g2);
+  \draw[flowarr] (g2) -- (dots); \draw[flowarr] (dots) -- (g24);
+  \draw[line width=.6pt,draw=DeepBlue] (in.south) |- (5.9,-1.25);
+  \draw[flowarr] (3.6,-1.25) -- (g2.south);
+  \draw[flowarr] (5.9,-1.25) -- (g24.south);
+  \node[pthreedim,anchor=north] at (3.6,-1.3) {$\mathbf x_t$ = (scaled kWh, mask): 2 values per step};
+  \draw[flowarr] (g24) -- node[above,pthreedim]{$\mathbf h_{24}$} (cat);
+  \draw[flowarr] (cal) -- (cat);
+  \draw[flowarr] (cat) -- (h1);
+  \draw[flowarr] (h1) -- (h2);
+  \draw[flowarr] (h2) -- (out);
+  \node[draw=DeepBlue,dashed,line width=.5pt,fit=(g1)(g24),inner sep=4pt,label={[font=\scriptsize,text=DeepBlue]north:GRU backbone: 50{,}688}] {};
+  \node[draw=DeepBlue,dashed,line width=.5pt,fit=(h1)(h2),inner sep=3pt,label={[font=\scriptsize,text=DeepBlue]north:head 11{,}864}] {};
+\end{tikzpicture}
+
+\vspace{0.05cm}
+{\scriptsize\color{Ash}One cell shared by all 24 steps. Backbone $2\cdot3H+H\cdot3H+2\cdot3H=3H^2+12H$ ($3H$ = reset, update, candidate): $H{=}128$: 50{,}688; $H{=}64$: 13{,}056. Head with $F=H$: $64(H{+}32)+64+1{,}560$ = 11{,}864 / 7{,}768.\par}
+\vspace{0.05cm}
+\scriptsize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.12\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{network} & \textbf{start} & \textbf{transferred} & \textbf{updated}\\\hline
+M7: $H=128$, 62{,}552 & $\theta_{\mathrm{src}}$ & all 62{,}552 & all, daily\\\hline
+M5: $H=128$, 62{,}552 & $\theta_{\mathrm{src}}$ & all 62{,}552 & none (no adaptation)\\\hline
+\rowcolor{Accent!8}M3: $H=\mathbf{64}$, \textbf{20{,}824} & random & none & all, daily\\\hline
+\end{evidencetable}
+\speak{Kiến trúc cuối của CHARGED: GRU với hidden 128. Mỗi giờ của ngày hôm trước là một bước: vector 2 số, năng lượng đã scale và mask, vào cùng một ô GRU; trạng thái đầu bằng 0; mỗi bước tạo trạng thái 128 số. Trọng số dùng chung cho 24 bước: ma trận đầu vào 2 nhân 384, ma trận hồi quy 128 nhân 384, hai bias 384; 384 là ba khối reset, update và ứng viên, mỗi khối 128. Tổng 768 cộng 49.152 cộng 768, bằng 50.688; công thức chung là 3H bình phương cộng 12H. Chỉ h-24 đi tiếp, nối với 32 số lịch thành 160; head 160 sang 64 có ReLU, 10.304 trọng số; 64 sang 24, 1.560. Tổng theta 62.552. M7 và M5 chép toàn bộ 62.552 từ theta-src; M7 cập nhật mỗi ngày, còn M5 không adapt gì. Dòng màu cam là điểm quan trọng: target-only M3 được tune riêng và ra hidden 64: backbone 13.056, head 7.768, tổng chỉ 20.824 trọng số, Vậy trên CHARGED, M3 và M7 không cùng kiến trúc; khác biệt giữa chúng không thể quy hết cho việc khởi tạo từ source.}
+\end{frame}
+
+% ---------------------------------------------------------------- D8 Final training configurations (3.44)
+\shortref{Thesis \S4.6, Table~4.3, App.~B; code: tuned-settings file, e2e-final-*.json (locked)}
+\begin{frame}{Settings were locked before the Final run}
+\centering\footnotesize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.0}
+\begin{evidencetable}{|l|l|l|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{dataset} & \textbf{methods} & \textbf{network} & \textbf{$\eta$} & \textbf{initial} & \textbf{daily} & \textbf{passes}\\\hline
+UrbanEV & M7--M10 & DLinear & $1.1\times10^{-4}$ & 50 & 20 & 2\\\hline
+UrbanEV & M5 (frozen) & DLinear & -- & -- & -- & 2\\\hline
+UrbanEV & M3 & DLinear & $1.3\times10^{-3}$ & 100 & 10 & --\\\hline
+CHARGED & M7--M10 & GRU $H{=}128$ & $1.1\times10^{-4}$ & 200 & 10 & 8\\\hline
+CHARGED & M5 (frozen) & GRU $H{=}128$ & -- & -- & -- & 8\\\hline
+CHARGED & M3 & GRU $H{=}64$ & $1.0\times10^{-3}$ & 100 & 20 & --\\\hline
+\end{evidencetable}\par
+\vspace{0.03cm}{\scriptsize\color{Ash}M5 does no adaptation: only its source model $\theta_{\mathrm{src}}$ (pretrained with the passes shown) is used. M3 has no source model.\par}
+
+\vspace{0.15cm}
+{\footnotesize\key{Shared by all}\enspace Adam (PyTorch defaults), state kept across days; 128 windows per step at a station, 2{,}048 in pretraining ($\eta=10^{-3}$); head of width 64; forward pass in 16-bit on GPU, loss and Adam in 32-bit. Final configs point to tuned-settings file (\texttt{train\_from}) and were locked before the Final runs.\par}
+
+\vspace{0.1cm}
+{\scriptsize\color{Ash}Exact tuned values: $\eta$ = $1.092\times10^{-4}$ / $1.126\times10^{-4}$ (M7), $1.252\times10^{-3}$ / $1.012\times10^{-3}$ (M3). M8--M10 differ from M7 only in $\lambda$ (Part IV).\par}
+\speak{Bảng 4.3 gom lại cấu hình huấn luyện cuối cùng. UrbanEV: các phương pháp xuất phát từ source và có adapt, M7 đến M10, dùng DLinear 7.944 trọng số, learning rate 1,1 nhân 10 mũ trừ 4, 50 bước ban đầu, 20 bước mỗi ngày, pretrain 2 lượt; target-only cùng DLinear, 1,3 nhân 10 mũ trừ 3, 100 và 10 bước. CHARGED: M7 đến M10 dùng GRU hidden 128, 62.552 trọng số, 1,1 nhân 10 mũ trừ 4, 200 và 10 bước, pretrain 8 lượt; target-only GRU hidden 64, 20.824 trọng số, 1,0 nhân 10 mũ trừ 3, 100 và 20 bước. M5 có một dòng riêng, vì M5 không adapt gì ở trạm: nó không có learning rate hay số bước adapt, chỉ dùng model source theta-src được pretrain với số lượt ghi trong cột cuối. M3 không có model source nên không có số lượt pretrain. Dùng chung: Adam mặc định của PyTorch, trạng thái giữ qua các ngày; 128 cửa sổ mỗi bước ở trạm, 2.048 khi pretrain; head hai lớp rộng 64; forward chạy 16 bit trên GPU, loss và Adam 32 bit. Các file config final trỏ tới tuned-settings file qua trường train_from và được khóa trước khi chạy final. Giá trị chính xác của learning rate ở dòng nhỏ phía dưới. M8 đến M10 chỉ khác M7 ở lambda, Quyền trình bày.}
+\end{frame}
+
+% ---------------------------------------------------------------- E1 Method matrix + RQ1 contrasts (3.45, 3.51)
+\setdeckpart{Baselines and design}
+\shortref{Thesis \S4.1, \S4.5, Table~4.1, \S5.2; code: coldstart\_analyze.py (CONTRASTS)}
+\begin{frame}{Method matrix and the RQ1 contrasts}
+\centering\scriptsize\renewcommand{\arraystretch}{1.02}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.17\textwidth}|>{\raggedright\arraybackslash}p{0.1\textwidth}|>{\raggedright\arraybackslash}p{0.15\textwidth}|>{\raggedright\arraybackslash}p{0.11\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{code} & \textbf{method} & \textbf{start} & \textbf{at the station} & \textbf{contrast} & \textbf{question}\\\hline
+M1 & daily seasonal naive & $y_{d-1,h}$ & no training & M7 vs M1 & beats the simplest rule?\\\hline
+M2 & weekly seasonal naive & $y_{d-7,h}$, else M1 & no training & M7 vs M2 & beats the weekly rule?\\\hline
+M3 & target-only & random & trained daily; $k\ge2$ & M7 vs M3 & source-start vs own-data procedure?\\\hline
+M5 & frozen transfer & $\theta_{\mathrm{src}}$ & never updated & M5 vs M7 & does adapting add value?\\\hline
+\rowcolor{ResultBlue}M7 & \textbf{fine-tuning} & $\theta_{\mathrm{src}}$ & trained daily & -- & the transfer method\\\hline
+M11 & Chronos-2 zero-shot & pretrained & never trained & M7 vs M11 & competitive with it?\\\hline
+\end{evidencetable}
+
+\vspace{0.25cm}
+{\footnotesize\key{M1, M2}: no training (Eq.~4.8). M1 is the \textbf{denominator} of every relative error; M2 falls back to M1 when $d{-}7$ is unknown. \key{Real}, station 1830, 1 Dec hour 0 ($k=7$): M1 = 30 Nov 3,270; M2 = 24 Nov 2,730; actual 3,510 kWh.\par}
+\vspace{0.05cm}
+{\footnotesize\key{Reading ``A vs B''}: per station $\ell_s=\log(\mathrm{MAE}_A/\mathrm{MAE}_B)$; negative = A better. Also tested: M11 vs M1. \key{One family per unit}: 6 contrasts $\times$ 7 values of $k$, minus M7 vs M3 at $k=1$ = \textbf{41 tests} (Holm correction).\par}
+\speak{Bây giờ là các baseline và thiết kế thực nghiệm. Ma trận theo bảng 4.1; cột cuối là câu hỏi mà mỗi so sánh với M7 trả lời, cũng là các contrast RQ1 trong code coldstart_analyze. M1 và M2 là hai luật naive không train, phương trình 4.8, Hyndman và Koehler 2006. M1 dự báo mỗi giờ ngày mai bằng đúng giờ đó hôm nay; M2 lấy đúng giờ đó tuần trước, và nếu ngày d trừ 7 chưa có hoặc giá trị thiếu thì quay về M1, nên với k bằng 1 sáu ngày đầu M2 dùng M1. Ví dụ thật, trạm 1830, giờ 0 ngày 1 tháng 12 với k bằng 7: M1 lấy giờ 0 ngày 30 tháng 11 là 3.270 kWh, M2 lấy giờ 0 ngày 24 tháng 11 là 2.730 kWh, giá trị thật là 3.510. M1 giữ nhịp ngày và là mẫu số của mọi sai số tương đối; M2 giữ thêm khác biệt ngày thường và cuối tuần. M3 target-only: quy trình khởi tạo từ source so với quy trình chỉ dùng dữ liệu riêng. M5 đóng băng: việc adapt có thêm giá trị không. M11 Chronos-2: M7 có cạnh tranh được không. Cách đọc A so với B: ở mỗi trạm, l-s là log của MAE A chia MAE B; âm là A tốt hơn. Mỗi đơn vị báo cáo là một họ kiểm định: 6 contrast nhân 7 mức k, trừ M7 so với M3 ở k bằng 1, bằng 41 kiểm định cho hiệu chỉnh Holm. M8 đến M10 là các biến thể L2-SP của phần bốn.}
+\end{frame}
+
+% ---------------------------------------------------------------- E3 Foundation model, Chronos-2, zero-shot protocol (3.48, 3.49, 3.50)
+\shortref{Thesis \S2.4, \S4.5; Ansari et al.\ (2025); code: replay.py (replay\_chronos); chronos package and config}
+\begin{frame}{Chronos-2 (M11): zero-shot protocol}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.44\textwidth}
+\footnotesize\key{Foundation model}: a large network pretrained on very many series from many domains; forecasts an unseen series from its own history \textbf{without training on the target} (zero-shot).\par\medskip
+\key{Chronos-2}: standardises each input series (mean, std), then applies arcsinh; UrbanEV and CHARGED are not among its listed real pretraining datasets.\par\medskip
+{\color{Ash}Role: patterns from very many other series, instead of same-city stations.\par}
+\end{column}
+\begin{column}{0.53\textwidth}
+\scriptsize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.2\linewidth}|>{\raggedright\arraybackslash}p{0.7\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{protocol} & \textbf{each evaluation day}\\\hline
+context & raw kWh, growing daily as in Part II\\\hline
+length & at most $(56{+}91)\times24=3{,}528$\,h $<$ 8{,}192 (model limit): never cut\\\hline
+missing & NaN, treated as missing by the model\\\hline
+output & quantile 0.5 (median) of the next 24\,h; clipped at 0\\\hline
+not given & calendar, other stations, any training\\\hline
+seeds & none: the same forecast for every seed\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}
+{\scriptsize\color{Ash}Normalisation: \texttt{InstanceNorm} in the chronos package; \texttt{use\_arcsinh: true} in the amazon/chronos-2 config.\par}
+\end{column}
+\end{columns}
+\speak{Baseline cuối là foundation model chuỗi thời gian. Đó là một mạng lớn, pretrain trên rất nhiều chuỗi thuộc nhiều lĩnh vực, và dự báo một chuỗi chưa từng thấy chỉ từ lịch sử của nó, không cần train thêm, gọi là zero-shot. Chronos-2, theo code của package chronos và file cấu hình của model, chuẩn hóa mỗi chuỗi đầu vào bằng trung bình và độ lệch chuẩn, rồi áp dụng hàm arcsinh; các dataset thật dùng pretrain được liệt kê trong bài Chronos-2 không có UrbanEV hay CHARGED. Nó đại diện cho một câu trả lời khác với cold start: học mẫu hình từ rất nhiều chuỗi khác thay vì từ các trạm cùng thành phố. Giao thức zero-shot theo code replay_chronos. Ngữ cảnh là giá trị kWh thô, dài thêm mỗi ngày như Mạnh Hùng đã trình bày ở phần hai. Độ dài tối đa là 56 cộng 91 ngày, 3.528 giờ, nhỏ hơn giới hạn 8.192 của model theo file cấu hình, nên không bao giờ bị cắt. Giờ thiếu để NaN và model đánh dấu là thiếu. Đầu ra là phân vị 0,5, tức trung vị, vì trung vị tối thiểu sai số tuyệt đối kỳ vọng; cắt ở 0. Không có lịch, không có trạm khác, không train; và không phụ thuộc seed.}
+\end{frame}
+
+% ---------------------------------------------------------------- E4 Comparability and final setup (3.52, 3.53)
+\shortref{Thesis \S4.1, \S4.5, \S5.1, Table~3.3; code: coldstart\_analyze.py (station\_table); e2e-final-*.json}
+\begin{frame}{Final test setup, and what stays comparable}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.44\textwidth}
+\small\key{Comparable evaluation}\par\smallskip
+{\footnotesize\color{Ash}same target history, horizon and scored cells: Part II, ``Fair means comparable, not identical''\par}
+\vspace{0.15cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=5.5cm,minimum height=0.82cm,align=left,font=\footnotesize,inner sep=3pt,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {same backbone for all trained methods of a dataset};
+  \node[c,fill=ResultBlue!60] at (0,-0.95) {seeds averaged per station before comparing};
+  \node[c,fill=ResultBlue!60] at (0,-1.9) {settings tuned with the same budget, then locked};
+  \node[c,fill=Accent!8] at (0,-2.85) {differs by design, and reported: M3 only $k\ge2$, own settings; M11 raw kWh, no calendar};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.53\textwidth}
+\small\key{Final setup}\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.27\linewidth}|>{\raggedright\arraybackslash}p{0.63\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{item} & \textbf{value}\\\hline
+test stations & UrbanEV \textbf{261}; CHARGED \textbf{435} = pool 252 (AMS, JHB, LOA, MEL, SPO) + SZH 183\\\hline
+units & UrbanEV, CHARGED pool, CHARGED-SZH (same city as UrbanEV)\\\hline
+history & $k\in\{1,2,4,7,14,28,56\}$\\\hline
+replay & 90 / 92 evaluation days\\\hline
+seeds & 5; UrbanEV $k=56$: \textbf{4} (M3 non-finite for seed 3, twice)\\\hline
+hardware & NVIDIA T4; one CHARGED run on L4\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+\speak{Điều làm các phương pháp so sánh được: phần công bằng chung, cùng khả năng tiếp cận lịch sử, cùng tầm dự báo, cùng ô được chấm, Mạnh Hùng đã trình bày ở slide "Fair means comparable, not identical", nên em chỉ nêu những điểm riêng của phần ba. Cùng backbone cho mọi phương pháp có train của một dataset. Sai số của mỗi trạm được lấy trung bình qua các seed trước khi so sánh, nên mỗi trạm có một con số cho mỗi phương pháp và mỗi k. Các thiết lập được tune với cùng ngân sách rồi khóa trước khi chạy final. Khác biệt có chủ đích và được báo cáo: M3 chỉ từ k bằng 2 và có thiết lập riêng; Chronos-2 nhận dữ liệu thô, không lịch. Thiết lập cuối: 261 trạm test UrbanEV và 435 CHARGED, chia thành nhóm năm thành phố 252 trạm và Thâm Quyến 183 trạm, báo cáo riêng vì cùng thành phố với UrbanEV. Bảy mức k, replay 90 hoặc 92 ngày. Năm seed; riêng UrbanEV k bằng 56 chỉ có bốn seed vì target-only cho dự báo không hữu hạn ở seed 3, chạy lại vẫn lỗi; luận văn ghi đây là sai lệch so với kế hoạch. Phần cứng là GPU T4, một lượt CHARGED dùng L4.}
+\end{frame}
+
+% ---------------------------------------------------------------- F1 MAE per station, why not raw (3.54, 3.55)
+\setdeckpart{Metrics and statistics}
+\shortref{Thesis \S5.2, Eq.~(5.1); code: evaluate.py (station\_mae); data: Part II (station means, 1830)}
+\begin{frame}{kWh averages follow the busiest stations}
+\centering\small
+\[
+\mathrm{MAE}_{m,s}=\frac1R\sum_{r=1}^{R}\frac{1}{|E_s|}\sum_{(d,h)\in E_s}\big|\hat y^{(m,r)}_{s,d,h}-y_{s,d,h}\big|\quad\text{(kWh)}
+\]
+{\footnotesize\color{Ash}$m$ method, $s$ station, $E_s$ scored cells of the replay, $R$ seeds, $\hat y^{(m,r)}$ forecast of seed $r$.\par}
+
+\vspace{0.2cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\centering\footnotesize\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{station} & \textbf{MAE$_A$} & \textbf{MAE$_B$} & \textbf{better}\\\hline
+S1 (busy) & 120 & 100 & B\\\hline
+S2 & 4 & 5 & A, 20\% less\\\hline
+S3 & 4 & 5 & A, 20\% less\\\hline
+\rowcolor{ResultBlue}average & 42.7 & 36.7 & ``B''\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}\pthreeillus
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\key{Why not the average of MAE}\par\smallskip
+\footnotesize
+A wins at two of three stations, yet the kWh average favours B: the busy station decides\par\smallskip
+real: 95th/5th percentile of station means $\approx360\times$ (Part II); 1830's daily-naive MAE alone is 340.9\,kWh\par\smallskip
+$\Rightarrow$ a kWh average mostly reports the busiest stations
+\end{column}
+\end{columns}
+\speak{Phần F: đọc sai số và so sánh thống kê, bắt đầu từ câu hỏi thực nghiệm: phương pháp A có tốt hơn B ở một trạm mới không. Bước đầu là sai số của một trạm, phương trình 5.1: MAE theo kWh trên các ô được chấm của toàn bộ replay, lấy trung bình qua các seed. MAE dễ đọc với người vận hành: trung bình mỗi giờ dự báo lệch bao nhiêu kWh. Nhưng vì sao không lấy trung bình MAE của các trạm? Bảng là ví dụ minh họa, không phải dữ liệu thực nghiệm: ba trạm, S1 là trạm bận. A tốt hơn 20 phần trăm ở S2 và S3, chỉ thua ở trạm bận S1; vậy mà trung bình MAE là 42,7 cho A và 36,7 cho B, như thể B tốt hơn. Con số này do trạm bận quyết định, vì trạm bận có sai số kWh lớn chỉ do nó giao nhiều năng lượng. Với dữ liệu thật vấn đề còn nặng hơn: theo phần hai, tỉ số giữa phân vị 95 và phân vị 5 của mức trung bình các trạm là khoảng 360 lần; riêng trạm 1830 có MAE của naive theo ngày là 340,9 kWh, trong khi trạm trung vị chỉ giao khoảng 9 kWh mỗi giờ. Trung bình theo kWh vì vậy chủ yếu phản ánh vài trạm lớn nhất.}
+\end{frame}
+
+% ---------------------------------------------------------------- F2 Relative MAE and geometric mean (3.56, 3.57)
+\shortref{Thesis \S5.2, Eq.~(5.2); Davydenko \& Fildes (2013); code: coldstart\_analyze.py (main\_table)}
+\begin{frame}{Relative MAE and the geometric mean}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\small\key{1. Relative error}: divide by the daily naive at the same station and cells
+\[
+\mathrm{rel}_{m,s}=\frac{\mathrm{MAE}_{m,s}}{\mathrm{MAE}_{\mathrm{M1},s}}
+\]
+{\footnotesize\color{Ash}below 1 beats ``repeat yesterday''; 0.7 = 30\% less error; removes the station's size.\par}
+\medskip
+\key{2. Geometric mean} over $S$ stations
+\[
+\mathrm{Rel}_m=\exp\Big(\tfrac1S\textstyle\sum_s\log\mathrm{rel}_{m,s}\Big)
+\]
+{\footnotesize\color{Ash}halving and doubling count alike: $\log0.5=-\log2$.\par}
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{toy: A/B} & \textbf{ratio} & \textbf{log}\\\hline
+S1 (busy) & 1.2 & $+0.182$\\\hline
+S2 & 0.8 & $-0.223$\\\hline
+S3 & 0.8 & $-0.223$\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}\pthreeillus\par
+\vspace{0.25cm}
+\raggedright\footnotesize
+\begin{tabular}{@{}ll@{}}
+arithmetic mean of ratios: & $0.933$\\
+geometric mean: & $e^{-0.088}=0.916$\\
+ratios 0.5, 2.0 (arith./geom.): & 1.25 / \textbf{1.00}
+\end{tabular}
+\end{column}
+\end{columns}
+
+\vspace{0.1cm}
+{\footnotesize\key{Real}: UrbanEV M7 at $k=1$: $\mathrm{Rel}=0.734$, i.e.\ 26.6\% less error than M1 in the geometric mean (Table 5.1).\par}
+\speak{Giải pháp gồm hai bước. Bước một, sai số tương đối: chia MAE của phương pháp cho MAE của naive theo ngày tại cùng trạm và cùng ô. Dưới 1 là thắng luật lặp lại hôm qua; 0,7 nghĩa là ít hơn 30 phần trăm sai số; và kích thước trạm bị triệt tiêu. Bước hai, tóm tắt nhiều trạm bằng trung bình hình học: lấy trung bình của log rồi lũy thừa lại, theo Davydenko và Fildes 2013. Ví dụ minh họa, cùng ba trạm của slide trước, tỉ số A chia B là 1,2, 0,8 và 0,8: trung bình cộng là 0,933, trung bình hình học là 0,916. Vì sao chọn hình học: trên thang log, giảm một nửa và tăng gấp đôi đối xứng. Hai trạm với tỉ số 0,5 và 2,0: trung bình cộng 1,25, như thể B tốt hơn; trung bình hình học đúng bằng 1, hòa. Con số thật: fine-tuning trên UrbanEV ở k bằng 1 có Rel bằng 0,734, tức ít hơn 26,6 phần trăm sai số so với M1 theo trung bình hình học, bảng 5.1. Đây là con số trong các bảng tổng hợp.}
+\end{frame}
+
+% ---------------------------------------------------------------- F3 Paired effect and CI (3.58, 3.59)
+\shortref{Thesis \S5.2; Hollander et al.\ (2014); code: evaluate.py (sign\_test); Tables~A.3, A.4}
+\begin{frame}{Paired median effect with a 95\% interval}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.52\textwidth}
+\small\key{3. Paired effect}: same stations, typical station
+\[
+\ell_s=\log\frac{\mathrm{MAE}_{A,s}}{\mathrm{MAE}_{B,s}},\quad
+\text{effect}=100\big(e^{\,\mathrm{med}_s\ell_s}-1\big)\%
+\]
+{\footnotesize toy: median $\ell_s=-0.223$ $\Rightarrow$ \textbf{$-20\%$}: A has 20\% less error at the typical station.\par}
+\vspace{0.1cm}
+{\footnotesize\color{Ash}Paired: each station is compared with itself, which controls for station size and difficulty (it does not remove every other difference between methods). Median: not moved by a few extreme stations.\par}
+\end{column}
+\begin{column}{0.45\textwidth}
+\small\key{4. 95\% interval of the median}
+\[
+\big[\ell_{(d)},\ \ell_{(S+1-d)}\big]
+\]
+{\footnotesize $\ell_{(1)}\le\dots\le\ell_{(S)}$ sorted; $d$ = largest integer with $\Pr(\mathrm{Bin}(S,\tfrac12)\le d-1)\le0.025$.\par}
+\vspace{0.1cm}
+{\footnotesize toy, $S=3$: $\Pr(\mathrm{Bin}(3,\tfrac12)\le0)=0.125>0.025$: no 95\% interval exists.\par}
+\end{column}
+\end{columns}
+
+\vspace{0.15cm}
+\centering\footnotesize\renewcommand{\arraystretch}{1.0}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|l|c|c|l|}
+\hline
+\rowcolor{HeaderBlue}\textbf{real comparisons} & \textbf{effect} & \textbf{95\% CI} & \textbf{reading}\\\hline
+UrbanEV, $k=2$, M7 vs M3 & $-12.3\%$ & $[-13.3,\,-11.5]$ & M7 better; interval excludes 0\\\hline
+CHARGED-SZH, $k=4$, M5 vs M7 & $-0.0\%$ & $[-1.7,\,1.9]$ & contains 0: \textbf{not shown different}\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}
+{\footnotesize\color{Accent}An interval containing 0 is \textbf{not} evidence that the two methods are equal.\par}
+\speak{Sai số tương đối tóm tắt từng phương pháp; để so hai phương pháp trên cùng trạm thì dùng hiệu ứng ghép cặp. Bước ba: ở mỗi trạm tính l-s là log của MAE A chia MAE B; lấy trung vị trên các trạm và đổi ra phần trăm. Ví dụ minh họa: trung vị là âm 0,223, tức âm 20 phần trăm: ở trạm điển hình A ít hơn 20 phần trăm sai số. Ghép cặp nghĩa là mỗi trạm so với chính nó, nên kích thước và độ khó của trạm được kiểm soát; điều đó không loại bỏ mọi khác biệt khác giữa hai phương pháp. Trung vị thì không bị vài trạm cực đoan kéo đi. Bước bốn: khoảng tin cậy 95 phần trăm của trung vị, lấy từ các l-s đã sắp xếp, từ giá trị thứ d đến thứ S cộng 1 trừ d, với d tính từ phân phối nhị thức, theo Hollander 2014 và hàm sign_test trong code. Với 3 trạm thì xác suất là 0,125, lớn hơn 0,025, nên không có khoảng 95 phần trăm. Hai ví dụ thật: UrbanEV, k bằng 2, M7 so với M3: âm 12,3 phần trăm, khoảng từ âm 13,3 đến âm 11,5, không chứa 0, M7 tốt hơn. Thâm Quyến, k bằng 4, đóng băng so với fine-tuning: 0,0 phần trăm, khoảng từ âm 1,7 đến 1,9, chứa 0. Điều đó chỉ có nghĩa là không chỉ ra được khác biệt; khoảng chứa 0 không phải bằng chứng hai phương pháp bằng nhau.}
+\end{frame}
+
+% ---------------------------------------------------------------- F4 Sign test, not Wilcoxon (3.60, 3.61)
+\shortref{Thesis \S5.2, \S5.5, App.~B; Hollander et al.\ (2014); code: evaluate.py (sign\_test, symmetry\_test)}
+\begin{frame}{Sign test: no symmetry assumption needed}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\small\key{5. Sign test}: only the direction at each station\par
+\vspace{-0.15cm}
+\[
+n_+=\#\{s:\ell_s<0\}\ \sim\ \mathrm{Bin}\big(S',\tfrac12\big)\ \text{under } H_0
+\]
+{\footnotesize\color{Ash}$S'$: stations without a tie ($\ell_s=0$ dropped); two-sided $p$.\par}
+\vspace{0.15cm}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.55\linewidth}|}
+\hline
+toy, 2 of 3 & $p=1.0$: no evidence\\\hline
+6 of 6 & $p=2/2^6=0.031$: smallest $S$ with $p<0.05$\\\hline
+UrbanEV, 261 & all RQ1 tests $p_{\mathrm{Holm}}<0.05$\\\hline
+\end{evidencetable}
+\end{column}
+\begin{column}{0.5\textwidth}
+\scriptsize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.2\linewidth}|>{\raggedright\arraybackslash}p{0.34\linewidth}|>{\raggedright\arraybackslash}p{0.34\linewidth}|}
+\hline
+\rowcolor{HeaderBlue} & \textbf{Wilcoxon} & \textbf{sign test (used)}\\\hline
+uses & signs and ranks of $\ell_s$ & signs of $\ell_s$\\\hline
+assumes & $\ell_s$ symmetric about the centre & no symmetry\\\hline
+dev.\ data: symmetry test & rejected in at least 46 of 62 contrasts in every unit & --\\\hline
+still assumes & independent stations & \textbf{independent stations}\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+{\footnotesize\color{Accent}Independence is a limitation: stations of one city share holidays and weather (\S5.5).\par}
+\end{column}
+\end{columns}
+
+\vspace{0.1cm}
+{\footnotesize\key{Trade-off}\enspace the sign test throws away the sizes, so it needs more stations; 183--261 per unit make this affordable.\par}
+\speak{Bước năm: kiểm định xem khác biệt có thật không, bằng sign test. Chỉ nhìn chiều ở mỗi trạm, A tốt hơn hay B tốt hơn, bỏ trạm hòa. Nếu hai phương pháp như nhau, mỗi trạm nghiêng về bên nào với xác suất một nửa, nên số trạm A thắng theo phân phối nhị thức S-phẩy và một nửa; lệch mạnh cho p nhỏ. Nếu 6 trên 6 trạm cùng chiều thì p bằng 2 chia 64, 0,031: 6 là số trạm nhỏ nhất để sign test hai phía đạt p dưới 0,05, nên phụ lục B yêu cầu ít nhất 6 trạm mỗi so sánh. Vì sao không dùng Wilcoxon signed-rank? Wilcoxon dùng cả dấu và hạng nên mạnh hơn, nhưng giả định l-s đối xứng quanh tâm. Trên trạm development, code kiểm tra đối xứng bằng kiểm định Miao-Gel-Gastwirth ở mức 0,05, và giả định này bị bác bỏ ở phần lớn các so sánh: ít nhất 46 trên 62 so sánh ở mỗi đơn vị, mỗi đơn vị gồm 41 contrast RQ1 và 21 contrast RQ2; con số chính xác hơi khác giữa các lần phân tích development. Luận văn chỉ ghi chung là phần lớn, không nêu số đếm. Sign test không cần đối xứng, nhưng vẫn giả định các trạm độc lập, trong khi các trạm cùng thành phố có chung ngày lễ và thời tiết; luận văn ghi đây là hạn chế ở mục 5.5.}
+\end{frame}
+
+% ---------------------------------------------------------------- F5 Holm, statistical vs practical (3.62, 3.63)
+\shortref{Thesis \S5.2, App.~A; Holm (1979); code: coldstart\_analyze.py (holm); Tables~A.3, A.4}
+\begin{frame}{Holm correction; significant vs important}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.5\textwidth}
+\small\key{6. Holm}: 41 tests per unit, some small $p$ by chance\par\smallskip
+\footnotesize sorted $p_{(1)}\le\dots\le p_{(M)}$; compare $p_{(i)}$ with $0.05/(M-i+1)$; stop at the first failure\par\smallskip
+\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|c|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}$p$ ($M=3$) & \textbf{threshold} & $p_{\mathrm{Holm}}$ & \textbf{sig.}\\\hline
+0.004 & 0.0167 & 0.012 & yes\\\hline
+0.03 & 0.025 & 0.06 & no, stop\\\hline
+0.04 & -- & 0.06 & no\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}\pthreeillus\par
+\vspace{0.1cm}
+{\footnotesize\textbf{real}: CHARGED-SZH, $k=1$, M5 vs M7: $p=0.012\to p_{\mathrm{Holm}}=0.059$: not significant.\par}
+\end{column}
+\begin{column}{0.47\textwidth}
+\small\key{7. Statistical vs practical}\par\smallskip
+\begin{tikzpicture}[c/.style={pthreeblk,text width=5.4cm,minimum height=1.05cm,align=left,font=\footnotesize,inner sep=3pt}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{significant}: the direction is consistent across stations};
+  \node[c,fill=Accent!8] at (0,-1.2) {\textbf{important}: the size matters to an operator};
+\end{tikzpicture}\par
+\vspace{0.15cm}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{3.5pt}
+\begin{evidencetable}{|>{\raggedright\arraybackslash}p{0.5\linewidth}|>{\raggedright\arraybackslash}p{0.38\linewidth}|}
+\hline
+RQ2 example (\S5.2): UrbanEV $k=4$, L2-SP vs frozen & 0.0\%, $p_{\mathrm{Holm}}<0.001$\\\hline
+UrbanEV $k=7$, M5 vs M7 & 1.9\%, significant, small\\\hline
+SZH $k\le14$, M5 vs M7 & n.s., yet geom.\ mean 6--9\% higher\\\hline
+\end{evidencetable}
+\end{column}
+\end{columns}
+
+\vspace{0.05cm}
+{\footnotesize\key{Rule used}: significant $=$ $p_{\mathrm{Holm}}<0.05$; then read the size, and do not read n.s.\ as ``equal''.\par}
+\speak{Bước sáu, Holm. Mỗi đơn vị có 41 kiểm định cùng lúc, nên vài p nhỏ có thể xuất hiện do ngẫu nhiên. Thủ tục Holm 1979: sắp p tăng dần, so p nhỏ nhất với 0,05 chia M, p tiếp theo với 0,05 chia M trừ 1, và dừng ở kiểm định đầu tiên thất bại; trong code, họ kiểm định là mỗi đơn vị và mỗi RQ. Ví dụ minh họa với ba p: 0,004 dưới ngưỡng 0,0167 nên có ý nghĩa; 0,03 vượt ngưỡng 0,025 nên dừng, dù riêng lẻ nó dưới 0,05. Ví dụ thật ở bảng A.4: Thâm Quyến, k bằng 1, đóng băng so với fine-tuning, p bằng 0,012, sau Holm là 0,059, không có ý nghĩa. Bước bảy: có ý nghĩa thống kê khác có ý nghĩa thực tế. Sign test chỉ nhìn chiều, nên với hàng trăm trạm, một khác biệt rất nhỏ nhưng luôn cùng chiều có thể rất có ý nghĩa: luận văn nêu ví dụ ở mục 5.2, từ một so sánh của RQ2: UrbanEV k bằng 4, L2-SP so với đóng băng khác 0,0 phần trăm nhưng p Holm dưới 0,001. Fine-tuning so với đóng băng ở UrbanEV k bằng 7 là 1,9 phần trăm, có ý nghĩa nhưng nhỏ. Ngược lại, ở Thâm Quyến với k đến 14 khác biệt không có ý nghĩa, nhưng trung bình hình học của model đóng băng vẫn cao hơn 6 đến 9 phần trăm. Quy tắc: gọi là có ý nghĩa khi p Holm dưới 0,05, rồi đọc độ lớn, và không đọc không có ý nghĩa thành bằng nhau.}
+\end{frame}
+
+% ---------------------------------------------------------------- G1 Overall (3.64)
+\setdeckpart{RQ1 results}
+\shortref{Thesis \S5.3.1, \S5.4, Fig.~5.3, Tables~5.1, 5.2, A.1, A.2}
+\begin{frame}{{\normalsize Among the RQ1 methods, fine-tuning is second to Chronos-2}}
+\centering
+\vspace{-0.2cm}
+\includegraphics[width=0.88\textwidth]{Images/p3-rq1-overall.pdf}\par
+\vspace{-0.05cm}
+{\footnotesize\color{Ash}Geometric-mean relative error (below 1 beats M1) on the test stations, all seven $k$. L2-SP (M8) is left out here; RQ2 covers it.\par}
+\speak{Kết quả RQ1, toàn cảnh trước. Ba panel là ba đơn vị: UrbanEV 261 trạm, nhóm năm thành phố CHARGED 252 trạm, CHARGED Thâm Quyến 183 trạm. Trục ngang là k từ 1 đến 56, trục dọc là sai số tương đối trung bình hình học so với naive theo ngày; M1 nằm ở 1. Ở cả ba panel và mọi k: Chronos-2, đường đỏ hình sao, thấp nhất; fine-tuning, đường xanh đậm hình thoi, đứng thứ hai trong các phương pháp RQ1 (không tính M8), dưới model đóng băng, target-only và hai luật naive. Naive theo tuần luôn trên 1. Target-only ở nhóm năm thành phố bắt đầu ở 1,253 và chưa bao giờ xuống dưới 1. Model đóng băng ở nhóm năm thành phố gần 1, còn ở Thâm Quyến gần fine-tuning. L2-SP, tức M8, được bỏ khỏi hình vì thuộc RQ2 của Quyền; ở Thâm Quyến với k từ 2 đến 14, M8 có sai số trung bình hình học thấp hơn M7 một chút, nên câu thứ hai chỉ đúng trong các phương pháp RQ1. Các slide tiếp theo đi vào từng contrast bằng hiệu ứng ghép cặp ở trạm điển hình.}
+\end{frame}
+
+% ---------------------------------------------------------------- G2 vs naive (3.65)
+\shortref{Thesis \S5.3.1, Tables~A.1--A.4}
+\begin{frame}{Fine-tuning beats both naive rules at every $k$}
+\centering
+\vspace{-0.15cm}
+\includegraphics[width=0.86\textwidth]{Images/p3-rq1-m7-naive.pdf}\par
+\vspace{0.05cm}
+\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{6pt}
+\begin{evidencetable}{|l|c|c|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{M7 less error than} & \textbf{UrbanEV} & \textbf{CHARGED pool} & \textbf{CHARGED-SZH}\\\hline
+M1 (daily naive) & 30.7--33.4\% & 20.7--27.5\% & 28.5--32.0\%\\\hline
+M2 (weekly naive) & 40.5--42.2\% & 23.5--30.8\% & 27.0--31.5\%\\\hline
+\end{evidencetable}\par
+\vspace{0.05cm}
+{\scriptsize\color{Ash}Median paired effects over $k=1$--56; all 42 contrasts significant after Holm. Filled markers = significant.\par}
+\speak{Contrast thứ nhất: fine-tuning có thắng luật đơn giản không. Có, ở mọi k và mọi đơn vị, kể cả k bằng 1 khi M7 chỉ là model source chưa đổi ở ngày đầu. Ở trạm điển hình, so với naive theo ngày, fine-tuning ít hơn khoảng 31 đến 33 phần trăm sai số trên UrbanEV, 21 đến 27 phần trăm trên nhóm năm thành phố, 28 đến 32 phần trăm trên Thâm Quyến. So với naive theo tuần, 40 đến 42 phần trăm trên UrbanEV, 23 đến 31 phần trăm trên nhóm năm thành phố và 27 đến 31 phần trăm trên Thâm Quyến. Cả 42 contrast có ý nghĩa sau Holm. Naive theo tuần tệ hơn naive theo ngày ở mọi nơi: sai số tương đối 1,17 đến 1,18 trên UrbanEV, 1,38 đến 1,41 trên nhóm năm thành phố. Khoảng tin cậy so với M2 trên CHARGED rộng hơn hẳn. Luận văn nêu khả năng khoảng cách lớn trên CHARGED liên quan tới các đoạn dữ liệu được nhà phát hành điền vào, nhưng không kiểm định điều này.}
+\end{frame}
+
+% ---------------------------------------------------------------- G3 vs target-only (3.66)
+\shortref{Thesis \S5.3.1, Tables~5.1, 5.2, A.3, A.4}
+\begin{frame}{Fine-tuning beats target-only at every $k\ge2$}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\centering\vspace*{-0.15cm}
+\includegraphics[width=\linewidth]{Images/p3-rq1-m7-m3.pdf}
+\end{column}
+\begin{column}{0.44\textwidth}
+\raggedright\small
+\key{M7 vs M3}, typical station:\par\smallskip
+\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{4pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.5\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{unit} & $k=2\;\to\;56$\\\hline
+UrbanEV & $-12.3\%\to-6.7\%$\\\hline
+CHARGED pool & $-35.8\%\to-18.0\%$\\\hline
+CHARGED-SZH & $-10.4\%$ to $-4.5\%$ ($k{=}56$: $-4.9\%$)\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}{\footnotesize all 18 significant (Holm). UrbanEV, pool: largest with least data, still there at 56 days.\par}
+\vspace{0.12cm}
+{\footnotesize\color{Accent}Pool: M3 never beat M1 (rel.\ 1.253 at $k=2$, 1.003 at $k=56$): part of the gain reflects a weak M3.\par}
+\vspace{0.1cm}
+{\footnotesize\color{Accent}A procedure comparison: M3 tuned separately; CHARGED hidden 64 vs 128.\par}
+\end{column}
+\end{columns}
+\speak{Contrast thứ hai: quy trình khởi tạo từ source so với quy trình target-only, ở mọi k áp dụng được, tức từ 2 đến 56. Trên UrbanEV, ở trạm điển hình fine-tuning ít hơn 12,3 phần trăm sai số ở k bằng 2, giảm dần còn 6,7 phần trăm ở k bằng 56. Nhóm năm thành phố từ 35,8 xuống 18,0 phần trăm. Thâm Quyến từ 10,4 đến 4,5 phần trăm, k bằng 56 là 4,9. Cả 18 contrast có ý nghĩa sau Holm. Trên UrbanEV và nhóm năm thành phố, lợi ích lớn nhất khi trạm có ít dữ liệu và co lại khi dữ liệu tăng, nhưng đến 56 ngày vẫn còn: trong phạm vi nghiên cứu không có k nào mà transfer hết có lợi ở trạm điển hình. Hai điều phải đọc kèm. Một, ở nhóm năm thành phố target-only chưa bao giờ thắng naive, 1,253 ở k bằng 2 và 1,003 ở k bằng 56, nên một phần lợi ích phản ánh M3 yếu; luận văn không kiểm định vì sao, nhiều giờ không hoạt động là một lý do có thể. Hai, đây là so sánh hai quy trình: M3 được tune riêng, và trên CHARGED khác cả hidden size, 64 so với 128.}
+\end{frame}
+
+% ---------------------------------------------------------------- G4 vs frozen (3.67)
+\shortref{Thesis \S5.3.1, Tables~5.1, 5.2, A.3, A.4}
+\begin{frame}{Fine-tuning beats freezing in most settings}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\centering\vspace*{-0.15cm}
+\includegraphics[width=\linewidth]{Images/p3-rq1-m5-m7.pdf}
+\end{column}
+\begin{column}{0.44\textwidth}
+\raggedright\small
+\key{M5 vs M7}, above 0 = frozen worse:\par\smallskip
+\footnotesize\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{|l|>{\raggedright\arraybackslash}p{0.52\linewidth}|}
+\hline
+\rowcolor{HeaderBlue}\textbf{unit} & \textbf{frozen M5}\\\hline
+UrbanEV & worse by 1.9--3.8\%\\\hline
+CHARGED pool & worse by 6.6--19.0\%\\\hline
+CHARGED-SZH & n.s.\ for $k\le14$ ($p_{\mathrm{Holm}}$ 0.059--1.000); worse by 1.7\%, 3.2\% at $k=28$, 56\\\hline
+\end{evidencetable}\par
+\vspace{0.15cm}
+{\footnotesize significant (Holm) in 16 of 21 settings; open markers = not significant. Not significant $\neq$ no benefit: at SZH $k\le14$ the geometric mean of M5 is still 6--9\% higher.\par}
+\end{column}
+\end{columns}
+\speak{Contrast thứ ba: adapt vào trạm có thêm giá trị so với dùng nguyên model source không. Trên UrbanEV, không adapt tệ hơn fine-tuning 1,9 đến 3,8 phần trăm ở trạm điển hình; trên nhóm năm thành phố tệ hơn 6,6 đến 19,0 phần trăm. Vậy adapt có lợi ở hai đơn vị này; tổng cộng fine-tuning tốt hơn đóng băng có ý nghĩa sau Holm ở 16 trong 21 thiết lập. Thâm Quyến của CHARGED khác: với k đến 14, ở trạm điển hình model đóng băng không tệ hơn một cách có ý nghĩa, p Holm từ 0,059 đến 1; chỉ ở k bằng 28 và 56 fine-tuning mới tốt hơn có ý nghĩa, 1,7 và 3,2 phần trăm. Không có ý nghĩa không có nghĩa là bằng nhau: trung bình hình học của model đóng băng ở đó vẫn cao hơn 6 đến 9 phần trăm, tức một số trạm tệ hơn nhiều. Luận văn diễn giải rằng ở Thâm Quyến model source của thành phố đã mô tả tốt nhiều trạm mới; đây là gợi ý, không phải điều đã kiểm định.}
+\end{frame}
+
+% ---------------------------------------------------------------- G5 vs Chronos-2 (3.68)
+\shortref{Thesis \S5.3.1, Tables~5.1, 5.2, A.3, A.4}
+\begin{frame}{Chronos-2 beats fine-tuning at every $k$}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\centering\vspace*{-0.15cm}
+\includegraphics[width=\linewidth]{Images/p3-rq1-m7-m11.pdf}
+\end{column}
+\begin{column}{0.44\textwidth}
+\raggedright\small
+\key{M7 vs M11}, above 0 = fine-tuning worse:\par\smallskip
+\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{|l|c|}
+\hline
+\rowcolor{HeaderBlue}\textbf{unit} & \textbf{M7 more error}\\\hline
+UrbanEV & 4.6--5.6\%\\\hline
+CHARGED pool & 19.8--33.3\%\\\hline
+CHARGED-SZH & 10.7--14.8\%\\\hline
+\end{evidencetable}\par
+\vspace{0.1cm}{\footnotesize all 21 significant (Holm)\par}
+\vspace{0.15cm}
+{\footnotesize M11 vs M1: 36--37\% less error (UrbanEV), 40--45\% (pool).\par}
+\vspace{0.1cm}
+{\footnotesize\color{Ash}Geometric-mean gap (0.734 vs 0.643, UrbanEV $k=1$) $>$ median effect: station effects are unequal; this alone does not show how many stations drive it.\par}
+\end{column}
+\end{columns}
+\speak{Contrast thứ tư: fine-tuning có cạnh tranh được với Chronos-2 zero-shot không. Không: Chronos-2 là phương pháp chính xác nhất ở mọi k và mọi đơn vị. Ở trạm điển hình, fine-tuning có nhiều hơn 4,6 đến 5,6 phần trăm sai số trên UrbanEV, 19,8 đến 33,3 phần trăm trên nhóm năm thành phố và 10,7 đến 14,8 phần trăm trên Thâm Quyến; cả 21 contrast có ý nghĩa. Chronos-2 giảm sai số của naive theo ngày 36 đến 37 phần trăm trên UrbanEV và 40 đến 45 phần trăm trên nhóm năm thành phố. Lưu ý: khoảng cách trong bảng trung bình hình học, ví dụ 0,734 so với 0,643 ở UrbanEV k bằng 1, lớn hơn hiệu ứng trung vị. Điều đó cho thấy tác động lên các trạm không đồng đều, một số trạm tệ hơn nhiều khi fine-tune; nhưng riêng chênh lệch này không chứng minh rằng chỉ một nhóm nhỏ trạm gây ra, và em không khẳng định vậy. Ở trạm điển hình khoảng cách gần hơn.}
+\end{frame}
+
+% ---------------------------------------------------------------- G6 Effect of initial history (3.69)
+\shortref{Thesis \S5.2, \S5.3.1, \S5.4, Tables~5.1, 5.2, A.1, A.2}
+\begin{frame}{More history mainly helps target-only}
+\centering
+\vspace{-0.15cm}
+\includegraphics[width=0.93\textwidth]{Images/p3-history.pdf}\par
+\vspace{0.02cm}
+\begin{tikzpicture}[c/.style={pthreeblk,text width=4.2cm,minimum height=1.45cm,align=left,font=\footnotesize,anchor=north}]
+  \node[c,fill=ResultBlue!60] at (0,0) {\textbf{M3} improves from $k=2$ to 56 by 0.07 (UrbanEV), 0.25 (pool), 0.09 (SZH)};
+  \node[c,fill=ResultBlue!60] at (4.75,0) {\textbf{M7} moves within 0.03--0.05 and \textbf{M11} within 0.02--0.04; both already strong at $k=1$};
+  \node[c,fill=Accent!8] at (9.5,0) {\textbf{why small?} Each score averages 90--92 days. A plausible reading, \textbf{not tested} by a per-phase analysis};
+\end{tikzpicture}
+\speak{Ảnh hưởng của lượng lịch sử ban đầu. Hình là sai số tương đối trung bình hình học của ba phương pháp chính theo k, đọc từ bảng A.1 và A.2 của luận văn; đường nét đứt ở 1 là naive theo ngày. Target-only giảm rõ khi k tăng: từ k bằng 2 đến k bằng 56, giảm 0,07 trên UrbanEV, 0,25 trên nhóm năm thành phố, 0,09 trên Thâm Quyến. Fine-tuning gần như phẳng, chỉ dao động 0,03 đến 0,05, và đã tốt ngay ở k bằng 1; Chronos-2 cũng phẳng, 0,643 ở k bằng 1 so với 0,648 ở k bằng 56 trên UrbanEV. Đây là lý do lợi ích của transfer so với target-only lớn nhất khi ít dữ liệu và co lại khi dữ liệu tăng: chủ yếu vì target-only khá lên, không phải fine-tuning kém đi. Về việc ảnh hưởng của k nhỏ: mỗi con số là trung bình cả 90 hoặc 92 ngày đánh giá, theo mục 5.2; trong lúc đó mọi trạm đã có thêm 90 ngày dữ liệu, và Chronos-2 có ngữ cảnh dài dần. Đây là một cách giải thích hợp lý, nhưng nhóm chưa chạy phân tích theo từng giai đoạn của replay để kiểm chứng, nên em không khẳng định đó là nguyên nhân. Điều chắc chắn là bảng này không cho biết độ chính xác của riêng những ngày đầu tiên.}
+\end{frame}
+
+% ---------------------------------------------------------------- G7 RQ1 answer, limits, bridge (3.70, 3.71, 3.72)
+\shortref{Thesis \S5.3.1, \S5.4, \S5.5, \S5.6}
+\begin{frame}{Four limits on reading the RQ1 results}
+\centering
+\begin{tikzpicture}[c/.style={pthreeblk,text width=6.5cm,minimum height=2.3cm,align=left,font=\small,inner sep=5pt,fill=Accent!8,anchor=north west}]
+  \node[c] at (0,0) {\textbf{Two tuned procedures.} M7 vs M3 compares source-start fine-tuning with a separately tuned target-only run (CHARGED: hidden 128 vs 64); the pool M3 is weak.};
+  \node[c] at (7.0,0) {\textbf{Negative transfer.} 5.6--19.7\% of stations were forecast worse after transfer than by M3, and more so at long histories.};
+  \node[c] at (0,-2.45) {\textbf{Why Chronos-2 wins is not tested.} Its growing context and broad pretraining are both candidate reasons.};
+  \node[c] at (7.0,-2.45) {\textbf{Study design.} Stations are assumed independent; the cold start is simulated; UrbanEV $k=56$ has 4 seeds.};
+\end{tikzpicture}
+\speak{Bốn giới hạn khi đọc kết quả RQ1. Một, so M7 với M3 là so hai quy trình đã tune riêng, trên CHARGED khác hidden size 128 so với 64, và target-only ở nhóm năm thành phố yếu, nên một phần lợi ích phản ánh M3 yếu. Hai, tùy đơn vị và k, từ 5,6 đến 19,7 phần trăm số trạm bị dự báo tệ hơn sau transfer so với target-only: đó là negative transfer ở mức từng trạm, và tỉ lệ này cao hơn ở lịch sử dài so với k bằng 2. Ba, vì sao Chronos-2 thắng, ngữ cảnh dài dần hay pretrain rộng, chưa được kiểm định. Bốn, kiểm định coi các trạm độc lập trong khi các trạm cùng thành phố chia sẻ ngày lễ và thời tiết; cold start là mô phỏng chứ không phải trạm mới thật; và UrbanEV k bằng 56 chỉ có bốn seed.}
+\end{frame}
+
+\shortref{Thesis \S5.3.1, \S5.4, \S5.5, \S6.1; Li et al.\ (2018)}
+\begin{frame}{RQ1: transfer helps; Chronos-2 helps more}
+\vspace{0.05cm}
+\briefrow{RQ1}{Fine-tuning a same-city source model beat seasonal naive at every $k$ and target-only at every applicable $k$ (2--56), in all three units, at the typical station (aggregate, not every station).}{Adapting beat freezing in 16 of 21 settings (not SZH $k\le14$). Zero-shot Chronos-2 was more accurate still, at every $k$. M8 (RQ2) is not part of this answer.}
+\vspace{0.4cm}
+\centering
+\begin{tikzpicture}[c/.style={pthreeblk,text width=3.6cm,minimum height=1.2cm,font=\small,inner sep=3pt}]
+  \node[c,fill=HeaderBlue!45] (f) at (0,0) {\textbf{M5 frozen}: weights never move};
+  \node[c,fill=Accent!10,draw=Accent] (l) at (4.8,0) {\textbf{L2-SP}: move, but pay $\lambda\lVert\theta-\theta_{\mathrm{src}}\rVert^2$};
+  \node[c,fill=ResultBlue] (m) at (9.6,0) {\textbf{M7}: weights move freely};
+  \draw[flowarr,<->] (f) -- (l); \draw[flowarr,<->] (l) -- (m);
+\end{tikzpicture}\par
+\vspace{0.3cm}
+{\small\color{DeepBlue}\textbf{Part IV:} is there a useful point between frozen and free (RQ2)? Which stations gain (RQ3)?\par}
+\speak{Trả lời RQ1. Fine-tuning model source cùng thành phố thắng seasonal naive ở mọi k, và thắng target-only ở mọi k áp dụng được, từ 2 đến 56, trên cả ba đơn vị, ở trạm điển hình; đây là kết quả tổng hợp, không phải mọi trạm đều được lợi. Adapt thắng đóng băng có ý nghĩa sau Holm ở 16 trong 21 thiết lập, ngoại lệ là Thâm Quyến với k đến 14. Nhưng Chronos-2 zero-shot còn chính xác hơn, ở mọi k. M8 thuộc RQ2 nên không nằm trong câu trả lời này. Câu hỏi còn lại dẫn sang phần bốn: model đóng băng không cho trọng số di chuyển, fine-tuning cho di chuyển tự do; ở Thâm Quyến với k đến 14, model đóng băng không bị chỉ ra là tệ hơn fine-tuning ở trạm điển hình. Vậy có điểm giữa nào tốt hơn cả hai không? L2-SP của Li và cộng sự 2018 cho trọng số di chuyển nhưng phạt khoảng cách tới theta-src với độ mạnh lambda; và lambda có nên đổi khi trạm có thêm dữ liệu không. Đó là RQ2; RQ3 hỏi trạm nào được lợi. Mời Quyền trình bày.}
+\end{frame}
+
+\hyphenpenalty=50 \exhyphenpenalty=50
