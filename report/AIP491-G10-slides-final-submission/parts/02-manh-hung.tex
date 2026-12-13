@@ -1,0 +1,173 @@
+% 10–21 · Trần Mạnh Hùng
+\owner{Trần Mạnh Hùng}
+
+% 10
+\setdeckpart{Datasets \& Preprocessing}
+\begin{slide}{Dataset coverage and forecasting unit}{Thesis §3.1.1, Table 3.1}
+\centering
+\begin{evidencetable}{lcc}
+\toprule
+\rowcolor{HeaderBlue}Field & UrbanEV & CHARGED\\\midrule
+Coverage & Shenzhen & Six cities\\
+Raw resolution & Five minutes & One hour\\
+Unit of one time series & Charging station & Clustered charging site\\
+Forecast representation & Hourly kWh & Hourly kWh\\\bottomrule
+\end{evidencetable}
+\band{\textbf{Reporting groups.} UrbanEV, CHARGED (five cities), and CHARGED Shenzhen. The two Shenzhen datasets are distinct.}
+\say{Nói rõ mỗi mẫu thời gian là chuỗi của một trạm hoặc một site. Hai bộ dữ liệu cùng về biểu diễn kWh theo giờ, nhưng khác cách xác định site và độ phân giải gốc.}
+\end{slide}
+
+% 11
+\begin{slide}{UrbanEV · Shenzhen}{Thesis §3.1.1; Li et al.\ (2025)}
+\begin{columns}[c,onlytextwidth]
+\column{.40\textwidth}
+{\LARGE\bfseries 1,682}\par
+{\large station IDs before screening}\par\medskip
+{\small\muted{1 Sep 2022–28 Feb 2023\\Energy estimates at 5-minute intervals}}
+\column{.54\textwidth}
+{\bfseries Station 1830 · 30 Nov 2022 at 00:15}\par\medskip
+\begin{tabular}{@{}lr@{}}
+\toprule\rowcolor{HeaderBlue} Busy charging ports & 20\\
+Total duration (port-hours) & 1.667\\
+Estimated energy (kWh) & 300\\\bottomrule
+\end{tabular}
+\end{columns}
+\bigskip
+\band{The release estimates energy using charging duration and rated power.}
+\say{Nêu phạm vi Thâm Quyến và dữ liệu 5 phút. Dòng thật của trạm 1830 tại 00:15 có 20 cổng bận, tổng thời gian 1,667 giờ-cổng và 300 kWh ước tính. Đây là giá trị ước tính từ công suất định mức.}
+\end{slide}
+
+% 12
+\begin{slide}{CHARGED · Six cities}{Thesis §3.1.1; Guo et al.\ (2025)}
+\begin{columns}[c,onlytextwidth]
+\column{.44\textwidth}
+{\LARGE\bfseries 4,280}\par
+{\large site IDs before screening}\par\medskip
+{\small\muted{1 Apr–30 Sep 2023 · hourly records}}\par\medskip
+\small Amsterdam, Johannesburg, Los Angeles, Melbourne, S\~ao Paulo and Shenzhen.
+\column{.50\textwidth}
+{\bfseries Hourly energy matrix (one per city)}\par\medskip
+\begin{tabular}{@{}ll@{}}\toprule
+Row & Release timestamp\\
+Column & Site ID\\
+Cell & Hourly energy (kWh)\\\bottomrule
+\end{tabular}
+\end{columns}
+\bigskip
+\band{A site groups nearby chargers. The publisher filled about \textbf{11.7\%} of values.}
+\say{Kể tên sáu thành phố và nhắc đơn vị là site, tức một cụm charger gần nhau. Bảng minh họa cấu trúc bản ghi. Nhà phát hành đã điền khoảng 11,7 phần trăm giá trị. Cờ hợp lệ trong bản phát hành không cho biết giờ nào được đo trực tiếp.}
+\end{slide}
+
+% 13
+\begin{slide}{Hourly energy at busy and sparse stations}{Thesis §3.1.3, Fig.~3.1}
+\chart[4.42cm]{p2-example-stations}
+\band{\textbf{Four stations over roughly two weeks.} UrbanEV is on the left and CHARGED Amsterdam is on the right. The sparse examples show long idle stretches and short charging bursts.}
+\say{Hình là bốn ví dụ chuỗi theo giờ, không phải số trung bình toàn bộ dữ liệu. Trục ngang là ngày, trục dọc là năng lượng theo giờ. Hàng trên là trạm bận, hàng dưới là trạm thưa. Chỉ vào đoạn không sạc kéo dài và các đợt tăng ngắn. Đó là lý do vài ngày đầu có thể chưa đại diện cho trạm thưa.}
+\end{slide}
+
+% 14
+\begin{slide}{Hourly aggregation in UrbanEV}{Thesis §3.2, Eq.~3.1}
+{\small\bfseries UrbanEV station 1830 · 30 Nov 2022, 10:00–10:59}\par\medskip
+\begin{center}\begin{tikzpicture}
+\foreach \i in {0,...,11}{\fill[ResultBlue] (.71*\i,0) rectangle ++(.62,.47);}
+\node[anchor=west,font=\small] at (0,-.35) {12 five-minute slots · eight zeroes and four readings of 15 kWh};
+\node[hi] (r) at (11.14,.23) {60 kWh\\valid hour};
+\draw[flow] (8.56,.23)--(r.west);
+\end{tikzpicture}\end{center}
+\band{Require all 12 readings. An incomplete hour is missing. CHARGED is released hourly.}
+\say{Giờ 10 của 1830 có bốn khoảng 15 kWh và tám khoảng 0, tổng 60 kWh. Các ô đại diện cho 12 khoảng, còn thứ tự giá trị không được vẽ. Giờ 11 không đủ dữ liệu nên giữ là thiếu.}
+\end{slide}
+
+% 15
+\begin{slide}{Missing values and the observation mask}{Thesis §§3.2–3.3}
+\begin{center}\begin{tabular}{@{}lrrl@{}}
+\toprule\rowcolor{HeaderBlue} Station 1830 & Energy in file & Input mask & Interpretation\\\midrule
+30 Nov, 10:00 & 60 kWh & 1 & Observed demand\\
+24 Nov, 09:00 & 0 kWh & 1 & Observed zero\\
+30 Nov, 11:00 & missing & \highlight{0} & Zero placeholder in model input\\\bottomrule
+\end{tabular}\end{center}
+\band{A missing target contributes no training loss. Evaluation also requires a valid daily reference.}
+\say{Hai ô cùng đưa số 0 vào mô hình có ý nghĩa khác nhau. Mask 1 là có bản ghi; mask 0 là giá trị thế chỗ. Nhắc sự khác nhau giữa kênh đầu vào, mask nhãn khi train và quy tắc chấm.}
+\end{slide}
+
+% 16
+\begin{slide}{Station screening and retained cohort}{Thesis §3.2, Tables 3.1–3.2}
+\begin{center}\begin{tabular}{lrrr}
+\toprule\rowcolor{HeaderBlue} Release & Before & Retained & Share\\\midrule
+UrbanEV & 1,682 & \textbf{1,495} & 89\%\\
+CHARGED & 4,280 & \textbf{2,260} & 53\%\\\bottomrule
+\end{tabular}\end{center}
+\band{Remove empty, constant and duplicate series, then require scorable hours and nonzero daily-naive MAE.}
+\say{Đọc số lượng giữ lại trong hai hàng. Kiểm tra trùng trước chia nhóm giúp hạn chế rò rỉ chuỗi sao chép. Hai điều kiện cuối cần nhìn cả giai đoạn đánh giá, nên kết quả áp dụng cho cohort đã lọc.}
+\end{slide}
+
+% 17
+\setdeckpart{Experimental Protocol}
+\begin{slide}{Station split and data roles}{Thesis §3.4, Table 3.3}
+\centering
+{\small Station ID $\longrightarrow$ salted SHA-256 hash $\longrightarrow$ station assignment\par}
+\begin{center}
+\begin{tikzpicture}
+\node[tile,minimum width=3.50cm] at (0,0) {Source · 60\%\\Pretrain};
+\node[tile,minimum width=3.50cm] at (4.35,0) {Development · 20\%\\Select settings};
+\node[hi,minimum width=3.50cm] (final) at (8.70,0) {Final · 20\%\\Evaluate};
+\node[font=\small\bfseries,text=Accent,below=4mm of final] {Station 1830 · hash 0.811};
+\end{tikzpicture}
+\end{center}
+{\small Final replays with settings locked on Development. The percentages are assignment targets. Previously inspected stations were reserved for Source.}
+\say{Băm ID với salt cố định và dùng ngưỡng 0,6 và 0,8. Trạm 1830 cho 0,811 và nằm ở Final. Danh sách ngoại lệ khóa trước dành các trạm đã xem cho Source. Source huấn luyện, Development chọn cấu hình qua replay, Final chỉ đánh giá với cấu hình đã khóa. Development và Final bắt đầu với k ngày lịch sử của mỗi trạm.}
+\end{slide}
+
+% 18
+\begin{slide}{Time cutoff and initial history}{Thesis §3.4, Fig.~3.3}
+\chart[3.30cm]{p2-station1830}
+\band{\textbf{Initial history \(k\):} 1, 2, 4, 7, 14, 28 or 56 days. \quad\textbf{Input per DLinear/GRU forecast:} 24 hours.}
+{\small With \(k=1\), the target-only model is unavailable: a training window needs 24 input hours and the following 24 label hours.\par}
+\medskip
+\small\muted{UrbanEV: 1 Dec 2022, then 90 replay days. CHARGED: 1 Jul 2023, then 92 replay days.}
+\say{Chỉ vùng 7 ngày màu cam của trạm 1830 và đường cắt T0. Source được dùng lịch sử trước T0; trên Development và Final chỉ mở k ngày đầu vào ban đầu. Phần sau T0 được phát lại từng ngày.}
+\end{slide}
+
+% 19
+\begin{slide}{Input example at station 1830}{Thesis §§3.2–3.3, Eqs.~3.2–3.3 · \href{https://arxiv.org/abs/2403.07815}{Ansari et al.\ (2024)}}
+\begin{columns}[c,onlytextwidth]
+\column{.54\textwidth}
+\small
+\textbf{24 hours × 2 channels} \enspace Selected rows, 30 Nov\par\smallskip
+\begin{tabular}{@{}lrrr@{}}\toprule
+Hour & kWh & Scaled & Mask\\\midrule
+00:00 & 3,270 & 2.49 & 1\\
+10:00 & 60 & 0.046 & 1\\
+11:00 & missing & 0 & 0\\\bottomrule
+\end{tabular}
+\column{.40\textwidth}
+\[
+  y_{\mathrm{scaled}}=\frac{y}{c_s}
+\]
+{\small $c_s$: mean absolute energy over valid initial hours. Station 1830: \textbf{1,311.6 kWh} for seven days.}
+\end{columns}
+\bigskip
+\band{\textbf{32 calendar features} · 24 start-hour indicators, 7 weekday indicators, 1 holiday flag.}
+\say{Chỉ hai cột mô hình thực sự nhận: năng lượng scale và mask. Hệ số 1.311,6 đến từ 147 giờ hợp lệ của bảy ngày đầu và được giữ cố định. Ngày dự báo minh họa bắt đầu lúc 0 giờ, thứ Năm, không phải ngày lễ.}
+\end{slide}
+
+% 20
+\begin{slide}{Daily forecast replay}{Thesis §§3.4, 4.3}
+\begin{center}\begin{tikzpicture}
+\foreach \x/\n/\s [count=\i] in {0/Forecast/Issue all 24 hours,3.47/Reveal/Observe the day,6.94/Score/Use common hours,10.41/Update/Train for tomorrow}{
+  \node[tile,minimum width=2.85cm] (p\i) at (\x,0) {\n};
+  \node[font=\scriptsize] at (\x,-.73) {\s};
+}
+\draw[flow](p1)--(p2);\draw[flow](p2)--(p3);\draw[flow](p3)--(p4);
+\end{tikzpicture}\end{center}
+\band{\textbf{Station 1830.} Forecast 1 Dec using data through 30 Nov. After scoring, the 1 Dec labels can train methods that update before the 2 Dec forecast.}
+\say{Theo từng bước từ trái qua phải. Khi đủ mẫu từ lịch sử ban đầu, phương pháp có học cập nhật khởi tạo trước dự báo đầu tiên. Dự báo 1/12 chỉ dùng dữ liệu đến hết 30/11. Sau khi chấm, nhãn mới có thể tham gia huấn luyện các phương pháp có update cho lượt sau.}
+\end{slide}
+
+% 21
+\begin{slide}{Common scoring hours}{Thesis §3.4}
+\chart[3.95cm]{p2-forecast1830}
+\band{\textbf{Common scoring rule.} For station 1830 on 1 Dec, 21 of 24 hours qualify. The actual and the observation 24 hours earlier must both be valid. The training loss uses its own label mask (slide 28).}
+\say{Chỉ ba khoảng tô ở 11, 17 và 18 giờ. Cả 24 giá trị thật ngày 1/12 đều hợp lệ, nhưng hôm trước thiếu ba giờ này. Giờ 17 có số không thật mà vẫn không được chấm. Mời Đức Hùng trình bày phương pháp.}
+\end{slide}
+

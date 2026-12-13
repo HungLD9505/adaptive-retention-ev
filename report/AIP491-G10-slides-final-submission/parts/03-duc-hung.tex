@@ -1,0 +1,245 @@
+% 22–36 · Lương Đức Hùng
+\owner{Lương Đức Hùng}
+
+% 22
+\setdeckpart{Methodology \& Experiments}
+\begin{slide}{Two datasets and two transfer pipelines}{Thesis §§4.1–4.3, Fig.~4.2, Table 4.3}
+\centering
+\begin{tikzpicture}[
+ pipebox/.style={tile,minimum width=2.60cm,minimum height=.96cm,font=\scriptsize\bfseries,inner xsep=4pt}]
+ \foreach \y/\ds/\bb/\runs in {1.48/UrbanEV/DLinear/2,0/CHARGED/GRU/8}{
+  \node[anchor=east,font=\small\bfseries] at (0,\y) {\ds};
+  \node[pipebox] (s) at (1.60,\y) {Same-city\\Source stations};
+  \node[pipebox] (p) at (4.50,\y) {Pretrain\\\bb{} + head\\\runs{} passes};
+  \node[pipebox] (t) at (7.40,\y) {Copy backbone\\+ forecast head};
+  \node[pipebox,draw=Accent,fill=white] (o) at (10.30,\y) {Target: 24 h in\\24 hourly kWh out};
+  \draw[flow](s)--(p);\draw[flow](p)--(t);\draw[flow](t)--(o);
+ }
+\end{tikzpicture}\par\medskip
+{\small Transfer stays within each dataset and uses a source model from the target station's city.}
+\say{Đọc hai hàng từ trái qua phải. UrbanEV chọn DLinear và pretrain hai lượt trên các cửa sổ Source. CHARGED chọn GRU và pretrain tám lượt. Với mỗi trạm đích, sao chép đúng checkpoint cùng thành phố trong cùng dataset. Sau đó dùng lịch sử trạm đích để phát 24 dự báo kWh.}
+\end{slide}
+
+% 23
+\begin{slide}{Two input paths and shared forecasting rules}{Thesis Fig.~4.2 · \href{https://robjhyndman.com/papers/mase.pdf}{MAE: Hyndman \& Koehler (2006)} · \href{https://arxiv.org/abs/1412.6980}{Kingma \& Ba (2015)}}
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{@{}p{2.80cm}p{5.00cm}p{5.00cm}@{}}
+\toprule\rowcolor{HeaderBlue}
+ & UrbanEV · DLinear & CHARGED · GRU\\\midrule
+Backbone input & 24 scaled energy values & 24 pairs of scaled energy and mask\\
+Head input & 24 features, 24 mask flags, 32 calendar features & Final GRU state and 32 calendar features\\
+Transfer & Copy DLinear and head weights & Copy GRU and head weights\\\bottomrule
+\end{evidencetable}
+\band{\textbf{Shared.} Forecast all 24 hours together, rescale to kWh and clip at zero. Masked MAE averages absolute errors over valid labels. Adam updates the weights.}
+\say{So sánh đường đi của mask ngay ở hàng đầu. DLinear đọc chuỗi năng lượng và ghép mask ở head; GRU đọc cả hai kênh theo thời gian. Hai nhánh có cùng quy tắc đầu ra, cách tính masked MAE và thứ tự replay. DLinear và GRU khác cách tạo biểu diễn và cấu hình update đã tune.}
+\end{slide}
+
+% 24
+\begin{slide}{UrbanEV · DLinear architecture}{Thesis §§2.2, 4.2, Fig.~4.2, Table 4.3 · \href{https://arxiv.org/abs/2205.13504}{Zeng et al.\ (2023)}}
+\centering
+\begin{tikzpicture}[
+ arch/.style={tile,font=\scriptsize\bfseries,inner xsep=4pt,minimum width=1.80cm},
+ copy/.style={flow,draw=Accent,dashed}]
+ \node[arch,minimum width=2.05cm] (in) at (0,0) {24 scaled\\energy values};
+ \node[arch,minimum width=3.12cm] (backbone) at (3.00,0)
+   {DLinear backbone\\Trend + residual\\Two $24{\to}24$ maps\\Sum the outputs};
+ \node[arch,minimum width=2.20cm] (join) at (6.20,0) {Concatenate\\80 features};
+ \node[arch,minimum width=2.10cm] (head) at (8.80,0) {Forecast head\\$80{\to}64{\to}24$};
+ \node[arch,draw=Accent,fill=white] (out) at (11.26,0) {24 hourly\\kWh values};
+ \node[arch] (aux) at (6.20,1.44) {24 mask flags\\32 calendar features};
+ \node[arch,draw=Accent,fill=white] (src) at (5.90,-1.13) {Copy both blocks from same-city Source};
+ \draw[flow] (in)--(backbone);\draw[flow] (backbone)--(join);
+ \draw[flow] (join)--(head);\draw[flow] (head)--(out);\draw[flow] (aux)--(join);
+ \draw[copy] (src.west) -| (backbone.south);
+ \draw[copy] (src.east) -| (head.south);
+\end{tikzpicture}\par\medskip
+{\small A five-hour moving average estimates the trend.\par\smallskip\textbf{Target fine-tuning.} Adam updates both linear maps and the forecast head.\par}
+\say{Bắt đầu với 24 giá trị năng lượng đã scale. Moving average kernel 5 lấy trend; phần dư bằng energy trừ trend. Hai phép chiếu 24 sang 24 có tất cả 1.200 trọng số và bias. Cộng hai biểu diễn, ghép mask 24 và lịch 32 thành 80, rồi đi qua head 80 sang 64 và 64 sang 24 với ReLU giữa hai lớp. Head có 6.744 tham số, tổng hai khối là 7.944 tham số. Mũi tên nét đứt chỉ cả hai khối được sao chép lúc khởi tạo. Ở chế độ đóng băng, giữ nguyên. Các phương pháp fine-tuning dùng masked MAE và Adam để cập nhật các trọng số theo lịch 50 bước đầu và 20 bước mỗi ngày sau khi đã có nhãn.}
+\end{slide}
+
+% 25
+\begin{slide}{CHARGED · GRU architecture}{Thesis §§2.2, 4.2, Fig.~4.2, Table 4.3 · \href{https://aclanthology.org/D14-1179/}{Cho et al.\ (2014)} · \href{https://docs.pytorch.org/docs/stable/generated/torch.nn.GRU.html}{PyTorch GRU equations}}
+\centering
+\begin{tikzpicture}[
+ arch/.style={tile,font=\scriptsize\bfseries,inner xsep=4pt,minimum width=1.80cm},
+ copy/.style={flow,draw=Accent,dashed}]
+ \node[arch,minimum width=2.05cm] (in) at (0,0) {24 hours\\Energy + mask};
+ \node[arch,minimum width=3.12cm] (backbone) at (3.00,0)
+   {GRU backbone\\Shared cell, 24 steps\\Final state (128)};
+ \node[arch,minimum width=2.20cm] (join) at (6.20,0) {Concatenate\\160 features};
+ \node[arch,minimum width=2.10cm] (head) at (8.80,0) {Forecast head\\$160{\to}64{\to}24$};
+ \node[arch,draw=Accent,fill=white] (out) at (11.26,0) {24 hourly\\kWh values};
+ \node[arch] (cal) at (6.20,1.44) {32 calendar features};
+ \node[arch,draw=Accent,fill=white] (src) at (5.90,-1.13) {Copy both blocks from same-city Source};
+ \draw[flow] (in)--(backbone);\draw[flow] (backbone)--(join);
+ \draw[flow] (join)--(head);\draw[flow] (head)--(out);\draw[flow] (cal)--(join);
+ \draw[copy] (src.west) -| (backbone.south);
+ \draw[copy] (src.east) -| (head.south);
+\end{tikzpicture}\par\medskip
+{\small During a forecast, the GRU updates its hidden state at each hour.\par\smallskip\textbf{Target fine-tuning.} Adam updates the GRU weights and the forecast head.\par}
+\say{Sơ đồ là GRU transfer với hidden size 128; Mô hình chỉ học ở trạm đích dùng 64. Mỗi cửa sổ có 24 bước, bắt đầu với hidden state bằng 0. GRU đọc energy và mask ở từng bước. Trạng thái ẩn thay đổi khi dự báo kể cả khi trọng số được đóng băng. Trạng thái cuối 128 ghép với lịch 32 thành 160. Ở cấu hình này GRU có 50.688 tham số và head có 11.864, tổng 62.552. Sao chép trọng số GRU và head, không chuyển trạng thái ẩn của một cửa sổ. Khi fine-tune, cập nhật trọng số bằng Adam sau khi có nhãn, theo lịch 200 bước đầu và 10 bước mỗi ngày.}
+\end{slide}
+
+% 26
+\begin{slide}{Target-only and transfer variants}{Thesis Table 4.1}
+\centering\small
+\begin{evidencetable}{llll}
+\toprule\rowcolor{HeaderBlue}Code & Method & Initial weights & Target updates\\\midrule
+M3 & Target-only & Random & Train on local history\\
+M5 & Frozen transfer & Same-city Source & Keep weights fixed\\
+M7 & Plain fine-tuning & Same-city Source & Fine-tune on local history\\\bottomrule
+\end{evidencetable}
+\band{M5 and M7 start from the same Source checkpoint. M3 starts with random weights and is tuned separately.}
+\say{M3 học tại trạm từ khởi tạo ngẫu nhiên. M5 và M7 cùng bắt đầu từ checkpoint Source; M5 giữ nguyên, M7 cập nhật tại Target theo masked MAE. Đây là M7 dùng để chọn backbone ở slide tiếp theo.}
+\end{slide}
+
+% 27
+\begin{slide}{Backbone Selection for the Main Experiments}{Thesis §§4.2, 4.6 · \href{https://doi.org/10.1016/j.ijforecast.2012.09.002}{Davydenko \& Fildes (2013)}}
+\begin{center}
+\begin{tabular}{lrr}
+\toprule\rowcolor{HeaderBlue} Backbone & UrbanEV & CHARGED\\\midrule
+DLinear & \cellcolor{ResultBlue}\highlight{$-0.3892$} & $-0.2783$\\
+GRU     & $-0.3801$ & \cellcolor{ResultBlue}\highlight{$-0.2998$}\\
+LSTM    & $-0.3813$ & $-0.2672$\\\bottomrule
+\end{tabular}
+\end{center}
+\[
+ \mathrm{score}=\operatorname{mean}\!\left(\log\frac{\mathrm{MAE}_{\mathrm{model}}}
+ {\mathrm{MAE}_{\text{daily naive}}}\right)
+\]
+\small\muted{Same budget: 15 trials per backbone on Development. Select the lowest score for plain fine-tuning (M7).}
+\say{Chỉ hai ô được chọn. Điểm lấy trung bình log tỷ số sai số so với M1 qua các trạm và mức k dùng để tuning. Biên UrbanEV nhỏ; đây là quy tắc chọn cấu hình trên Development trước khi khóa Final.}
+\end{slide}
+
+% 28
+\begin{slide}{Masked MAE and the training update}{Thesis §§4.2–4.3 · \href{https://robjhyndman.com/papers/mase.pdf}{MAE: Hyndman \& Koehler (2006)} · \href{https://arxiv.org/abs/1412.6980}{Kingma \& Ba (2015)}}
+\[
+ \mathcal L_{\mathrm{masked}}=
+ \frac{\sum_h m_h\left|\hat y_{\mathrm{scaled},h}-y_{\mathrm{scaled},h}\right|}
+ {\max(1,\sum_h m_h)}
+\]
+\flowthree{Compute masked MAE}{Compute gradients}{Adam updates weights}
+\band{\textbf{Station 1830 · Training target, 30 Nov.} Hours 11, 17 and 18 are missing. Only 21 of 24 labels contribute.}
+\say{Chỉ mask trên tử và mẫu. Ở mẫu trạm 1830 có đích ngày 30/11, ba giờ 11, 17 và 18 thiếu nhãn nên chỉ 21 giờ tham gia loss. Hai giá trị đích và dự báo đều ở thang đã scale. Adam áp dụng gradient để cập nhật cho các lượt sau.}
+\end{slide}
+
+% 29
+\begin{slide}{Initialization and updates by dataset}{Thesis §§4.2–4.6, Tables 4.1 and 4.3}
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{evidencetable}{ll lrr}
+\toprule\rowcolor{HeaderBlue}
+Dataset and backbone & Method & Initialization & Initial steps & Daily steps\\\midrule
+UrbanEV · DLinear & M3 & Random & 100 & 10\\
+UrbanEV · DLinear & M7 & DLinear Source & 50 & 20\\
+CHARGED · GRU (64) & M3 & Random & 100 & 20\\
+CHARGED · GRU (128) & M7 & GRU Source & 200 & 10\\\bottomrule
+\end{evidencetable}
+\band{M3 and M7 were tuned separately. On CHARGED, their GRU hidden sizes are 64 and 128 respectively. M5 keeps the copied weights fixed.}
+\say{M3 học từ đầu với cấu hình tune riêng. M7 có lịch cập nhật riêng cho mỗi bộ dữ liệu. Trong mỗi bước, Adam dùng masked MAE trên nhãn hợp lệ và giữ trạng thái optimizer qua các ngày. Ở CHARGED, M3 dùng hidden 64 trong khi transfer dùng 128.}
+\end{slide}
+
+% 30
+\begin{slide}{Daily and weekly seasonal naive}{Thesis §4.5, Eq.~4.8 · \href{https://otexts.com/fpp3/toolbox.html}{Hyndman \& Athanasopoulos (2021), \S5.2}}
+\begin{center}\begin{tabular}{llrr}
+\toprule\rowcolor{HeaderBlue} Method & Source hour & Forecast & Absolute error\\\midrule
+M1 · Daily & 30 Nov, 00:00 & 3,270 & 240\\
+M2 · Weekly & 24 Nov, 00:00 & 2,730 & 780\\\bottomrule
+\end{tabular}\end{center}
+\band{Station 1830 · 1 Dec at 00:00 · Actual \textbf{3,510 kWh}. All values in kWh.}
+\small\muted{M2 uses M1 when the weekly observation is unavailable.}
+\say{Tính bằng lời: 3.510 trừ 3.270 thì sai 240 kWh, trừ 2.730 thì sai 780 kWh. Đây là một giờ minh họa chứ không phải thứ hạng của hai phương pháp trong cả kỳ.}
+\end{slide}
+
+% 31
+\begin{slide}{Chronos-2 zero-shot forecasting (M11)}{Thesis §§2.4, 4.5; Ansari et al.\ (2025)}
+\begin{center}\begin{tikzpicture}
+\foreach \y/\t/\grow in {1.55/First forecast/0,.74/After one day/1,0/After two days/2}{
+  \node[anchor=east,font=\small\bfseries] at (-.23,\y+.17) {\t};
+  \fill[ResultBlue] (0,\y) rectangle (3.6,\y+.34);
+  \fill[DeepBlue!60] (3.6,\y) rectangle ({3.6+.58*\grow},\y+.34);
+  \draw[Accent,line width=.9pt] ({3.6+.58*\grow},\y) rectangle ++(.58,.34);
+}
+\node[font=\scriptsize,anchor=west] at (0,-.32) {Initial history};
+\node[font=\scriptsize,anchor=west] at (3.6,-.32) {Revealed days};
+\node[font=\scriptsize,anchor=west] at (5.56,.16) {Next 24 h};
+\end{tikzpicture}\end{center}
+\band{Chronos-2 reads raw local energy and returns the median forecast. The model's weights stay fixed.}
+\say{Đọc từ trái qua phải. Chronos-2 nhận toàn bộ lịch sử trạm đã mở đến ngày trước, tăng dần trong replay. Ở đây không chạm giới hạn context. Lấy quantile 0,5 và chặn dự báo âm về 0.}
+\end{slide}
+
+% 32
+\begin{slide}{Evaluation metrics and RQ1 comparisons}{Thesis §5.2, Tables 5.1, A.3 · \href{https://doi.org/10.1016/j.ijforecast.2012.09.002}{Davydenko \& Fildes (2013)}}
+\begin{itemize}\setlength{\itemsep}{9pt}
+\item \textbf{Geometric-mean relative MAE.} The daily seasonal naive (M1) is the reference at 1.000. A value of \highlight{0.734} for fine-tuning (M7) means 26.6\% lower relative MAE on UrbanEV with one initial day.
+\item \textbf{Paired median effect.} With two initial days, \highlight{$-12.3\%$} for M7 vs target-only (M3) means lower MAE for M7 at the median UrbanEV station.
+\end{itemize}
+\band{\textbf{RQ1 comparisons.} M7 against seasonal rules and target-only, frozen against fine-tuned, and M7 against Chronos-2.}
+\remark{A 95\% CI shows uncertainty in the paired effect. Holm adjustment accounts for multiple tests.}
+\say{Tỷ số geometric mean so với mốc 1. Hiệu ứng ghép cặp theo từng trạm rồi lấy trung vị, mốc bằng nhau là 0 phần trăm. Luôn đọc tên phương pháp trước rồi đọc dấu.}
+\end{slide}
+
+% 33
+\begin{slide}{RQ1 overall ranking}{Thesis Tables 5.1–5.2}
+\centering\small
+{\small Geometric-mean relative MAE on Final · 7 initial days\par}\smallskip
+\setlength{\tabcolsep}{3pt}
+\begin{evidencetable}{lrrr}
+\toprule\rowcolor{HeaderBlue}Method & \shortstack{UrbanEV\\261 stations} & \shortstack{CHARGED · 5 cities\\252 stations} & \shortstack{CHARGED · Shenzhen\\183 stations}\\\midrule
+Daily seasonal naive (M1) & 1.000 & 1.000 & 1.000\\
+Target-only (M3) & 0.776 & 1.129 & 0.860\\
+Frozen transfer (M5) & 0.759 & 0.977 & 0.784\\
+Fine-tuning (M7) & 0.700 & 0.708 & 0.742\\
+\rowcolor{ResultBlue}Chronos-2 zero-shot (M11) & \textbf{0.632} & \textbf{0.549} & \textbf{0.612}\\\bottomrule
+\end{evidencetable}\par\medskip
+{\small Lower is better. M1 is the reference at 1.000 in each group.}
+\say{Đây là lát cắt k bằng 7 của các phương pháp RQ1 có trong bảng tổng hợp của thesis. Chỉ lần lượt ba cột. Chronos-2 thấp nhất cả ba. M7 cũng thấp hơn M3 và M5 ở cả ba nhóm tại mốc này. M2 được so sánh theo cặp ở slide 36.}
+\end{slide}
+
+% 34
+\begin{slide}{Fine-tuning (M7) versus target-only (M3)}{Thesis Tables A.3–A.4}
+\centering
+{\small Paired median change in MAE (\%) on Final · M7 relative to M3\par}\smallskip
+\begin{evidencetable}{lrrr}
+\toprule\rowcolor{HeaderBlue}Group & 2 days & 7 days & 56 days\\\midrule
+UrbanEV & $-12.3$ & $-10.3$ & $-6.7$\\
+CHARGED (5 cities) & $-35.8$ & $-24.4$ & $-18.0$\\
+CHARGED Shenzhen & $-10.4$ & $-6.1$ & $-4.9$\\\bottomrule
+\end{evidencetable}\par\medskip
+{\small All shown comparisons have Holm-adjusted $p<0.001$. Negative values favor M7.}
+\say{Ba cột là ba mức lịch sử ban đầu. M3 chưa chạy được tại k bằng 1. Cả 18 so sánh chạy được đều cho thấy M7 giảm lỗi có ý nghĩa thống kê. Đây là so sánh hai quy trình đã tune riêng, đặc biệt trên CHARGED kích thước hidden khác nhau.}
+\end{slide}
+
+% 35
+\begin{slide}{Frozen transfer (M5) versus fine-tuning (M7)}{Thesis Tables A.3–A.4}
+\centering
+{\small Paired median change in MAE (\%) on Final · 7 initial days\par}\smallskip
+\begin{evidencetable}{lrrr}
+\toprule\rowcolor{HeaderBlue}Group & M5 vs M7 & 95\% CI & Holm-adjusted $p$\\\midrule
+UrbanEV & $+1.9$ & $[1.2,\;3.2]$ & $0.002$\\
+CHARGED (5 cities) & $+17.7$ & $[8.8,\;29.9]$ & $<0.001$\\
+CHARGED Shenzhen & $-0.6$ & $[-2.3,\;1.5]$ & $1.000$\\\bottomrule
+\end{evidencetable}\par\medskip
+{\small Positive values favor M7. In CHARGED Shenzhen, differences were not statistically significant for \(k\le14\).}
+\say{Giữ chiều M5 so với M7 như thesis. Giá trị dương nghĩa là mô hình đóng băng có lỗi cao hơn. Shenzhen chưa có khác biệt có ý nghĩa ở lịch sử đến 14 ngày. Qua toàn bộ 21 so sánh, 16 so sánh nghiêng về M7 có ý nghĩa.}
+\end{slide}
+
+% 36
+\begin{slide}{RQ1 · Transfer effectiveness}{Thesis Tables A.3–A.4}
+\centering\small
+Paired median change in MAE (\%) on Final · 7 initial days\par\smallskip
+\setlength{\tabcolsep}{6pt}
+\begin{evidencetable}{lrrrr}
+\toprule\rowcolor{HeaderBlue}
+Group & \shortstack{M7 vs M1\\Daily naive} & \shortstack{M7 vs M2\\Weekly naive}
+ & \shortstack{M7 vs M3\\Target-only} & \shortstack{M7 vs M11\\Chronos-2}\\\midrule
+UrbanEV & $-32.2$ & $-41.8$ & $-10.3$ & $+5.2$\\
+CHARGED (5 cities) & $-21.8$ & $-27.7$ & $-24.4$ & $+33.3$\\
+CHARGED Shenzhen & $-28.5$ & $-27.0$ & $-6.1$ & $+14.8$\\\bottomrule
+\end{evidencetable}\par\smallskip
+{\footnotesize Negative values favor M7. All shown Holm-adjusted $p<0.001$.}
+\band{\textbf{RQ1 answer.} Fine-tuning beat seasonal and target-only forecasts where comparable. Chronos-2 had the lowest error across all groups and history lengths.}
+\say{Đây là slide chốt RQ1. Chỉ ba cột đầu đều âm và cột cuối đều dương. Âm nghĩa M7 ít lỗi hơn phương pháp đối chứng. Mốc 7 ngày ở bảng này là một lát cắt; kết luận trên các mức đã chạy được hỗ trợ ở các slide trước và các bảng A.3–A.4.}
+\end{slide}
+

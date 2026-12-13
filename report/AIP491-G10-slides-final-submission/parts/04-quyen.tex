@@ -1,0 +1,189 @@
+% 37–50 · Nguyễn Mạnh Quyền
+\owner{Nguyễn Mạnh Quyền}
+
+% 37
+\begin{slide}{RQ2 source retention strategies}{Thesis §§2.3, 4.4, Table 4.1}
+\flowthree{M5 · Frozen\\Keep Source weights}{L2-SP · Anchored\\Update near Source}{M7 · Plain\\Update freely}
+\band{\textbf{L2-SP} adds a penalty for moving away from the starting Source weights. Both datasets apply this to their own backbone and forecast head.}
+\say{Nối lại M5 và M7 của RQ1. Trong mỗi bộ dữ liệu dùng cùng checkpoint: DLinear Source trên UrbanEV và GRU Source trên CHARGED. L2-SP cho phép update nhưng phạt độ lệch so với checkpoint cố định. M8 và M9 là hai cách chọn mức phạt, sẽ xuất hiện sau công thức và bước chọn trên Development.}
+\end{slide}
+
+% 38
+\begin{slide}{L2-SP objective}{Thesis §§2.3.2, 4.4 · \href{https://proceedings.mlr.press/v80/li18a.html}{Li et al.\ (2018)}}
+\[
+  \mathcal L_{\mathrm{L2\text{-}SP}}
+   = \mathcal L_{\mathrm{masked\,MAE}}
+   + \lambda\lVert\theta-\theta_{\mathrm{source}}\rVert_2^2
+\]
+\begin{center}
+\begin{tikzpicture}
+\node[tile,minimum width=4.3cm] at (0,0) {Fit target observations};
+\node[font=\Large] at (2.62,0) {$+$};
+\node[hi,minimum width=4.3cm] at (5.24,0) {Retain source weights};
+\end{tikzpicture}
+\end{center}
+\band{The fixed Source checkpoint anchors both trainable blocks: DLinear and head on UrbanEV, GRU and head on CHARGED.}
+\say{Đọc hạng thứ nhất như lỗi trên dữ liệu đích. Hạng thứ hai đo độ lệch của trọng số hiện tại với source. Lambda bằng không trở về M7; lambda lớn siết dịch chuyển, còn M5 thực sự không update.}
+\end{slide}
+
+% 39
+\begin{slide}{Penalty selection on Development}{Thesis Eq.~(4.6), Table 4.2 · \href{https://link.springer.com/book/10.1007/978-0-387-84858-7}{Hastie et al.\ (2009)}}
+\flowthree{Development\\Bracket and search}{One-SE rule\\Select penalty}{Lock the schedule\\before Final}
+\[
+ \lambda^\star = \max\{\lambda\in\Lambda:
+  \bar E(\lambda)\le \bar E(\lambda_{\mathrm{best}})+
+  \mathrm{SE}(\lambda_{\mathrm{best}})\}
+\]
+\band{For each dataset and history length, test a log-spaced grid. Pick the largest penalty within one standard error of the best Development score. This favors stronger eligible penalties.}
+\remark{For CHARGED, the retention schedule is selected on the five-city Development pool.}
+\say{Nói rõ chọn lambda lớn nhất nằm trong vùng chấp nhận, không chọn theo đồ thị Final. Trong lưới, điểm tốt nhất là điểm nhỏ nhất. Sai số chuẩn được tính trên các trạm Development ở ứng viên tốt nhất.}
+\end{slide}
+
+% 40
+\begin{slide}{Fixed and borrowed penalties}{Thesis §4.4, §4.5, Table 4.1}
+\centering\small
+\begin{evidencetable}{@{}l>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{4.8cm}@{}}
+\toprule\rowcolor{HeaderBlue}Variant & Penalty schedule & Model and checkpoint\\\midrule
+M8 · Fixed & Keep the local $\lambda^\star(k)$ throughout replay. & Use the evaluated dataset's backbone and same-city Source weights.\\
+M8$^{\prime}$ · Borrowed & Keep the other dataset's $\lambda^\star(k)$ throughout replay. & Use the evaluated dataset's backbone and same-city Source weights.\\\bottomrule
+\end{evidencetable}
+\band{Borrowing a penalty transfers the setting \(\lambda\). Each model still starts from its own same-city Source checkpoint.}
+\say{M8 giữ đúng lambda theo k ban đầu của chính bộ dữ liệu. M8 phẩy giữ lambda theo k ban đầu nhưng lấy từ đường của bộ kia. Ví dụ, khi đánh giá CHARGED, vẫn dùng GRU và checkpoint Source cùng thành phố của CHARGED. Chỉ mức phạt được lấy từ UrbanEV.}
+\end{slide}
+
+% 41
+\begin{slide}{Adaptive retention schedule (M9)}{Thesis Eq.~(4.7), Table 4.2, Algorithm 2}
+\centering\small
+\[
+ n=k+\tau,\qquad
+ \log\lambda(n)=\operatorname{interp}\!\left(\log n;\,
+       \{(\log k_i,\log\lambda^\star(k_i))\}\right)
+\]
+\begin{evidencetable}{@{}lcc@{}}
+\toprule\rowcolor{HeaderBlue}Locked Development curve & Start at $k=7$ & After one revealed day\\\midrule
+UrbanEV · DLinear & $\lambda^\star(7)=10^{2.25}$ & Look up $n=8$ on UrbanEV's curve\\
+CHARGED · GRU & $\lambda^\star(7)=10^{-0.5}$ & Look up $n=8$ on CHARGED's curve\\\bottomrule
+\end{evidencetable}
+\band{Here \(\tau\) counts revealed days. M9 reads the curve at \(n\) for the next update and keeps \(\lambda^\star(56)\) once \(n>56\).}
+\say{Tau là số ngày đánh giá đã mở nhãn. Ban đầu n bằng k, nên M9 dùng cùng mức phạt ban đầu với M8 của luồng đó. Sau một ngày n bằng tám, nội suy log theo cặp mốc bảy và mười bốn ngày từ đường đã khóa. UrbanEV và CHARGED dùng đường riêng. Đường CHARGED được chọn trên Development của năm thành phố và cũng dùng khi đánh giá Shenzhen. Lịch có thể tăng hoặc giảm.}
+\end{slide}
+
+% 42
+\begin{slide}{Fixed retention (M8) versus fine-tuning (M7)}{Thesis §§5.3.2, 5.5, Tables A.5–A.6}
+\centering\small
+Paired median change in MAE (\%) on Final · M8 relative to M7\par\smallskip
+\begin{evidencetable}{lrrrr}
+\toprule\rowcolor{HeaderBlue}Group & 2 days & 7 days & 28 days & 56 days\\\midrule
+UrbanEV & $+1.7^{*}$ & $+1.6^{*}$ & $+0.5$ & $+1.0^{*}$\\
+CHARGED (5 cities) & $+0.2$ & $+0.5$ & $+1.4^{*}$ & $+3.0^{*}$\\
+\rowcolor{ResultBlue}CHARGED Shenzhen & $-1.8^{*}$ & $-3.6^{*}$ & $-1.6^{*}$ & $+0.5$\\\bottomrule
+\end{evidencetable}\par\smallskip
+{\footnotesize Negative values favor M8. $^{*}$ Holm-adjusted $p<0.05$.}
+\band{Shenzhen improved at 2--28 days. On UrbanEV, the Development selection procedure accepted strong penalties and one-SE favored the strongest eligible value.}
+\say{Đọc dấu âm là M8 tốt hơn M7 ở trạm điển hình. Chỉ bốn mốc đại diện trong bảng. Các mốc 2, 4, 7, 14 và 28 ngày ở CHARGED Shenzhen có cải thiện có ý nghĩa. Với UrbanEV, trung vị ít đổi dù lỗi trung bình tăng trên Development; quy trình vẫn chấp nhận mức phạt mạnh và one-SE ưu tiên mức lớn nhất còn hợp lệ.}
+\end{slide}
+
+% 43
+\begin{slide}{RQ2 · Source retention}{Thesis §5.3.2, Tables A.1–A.2, A.5–A.6}
+\centering\small
+Paired median change in MAE (\%) on Final · 7 initial days\par\smallskip
+\begin{evidencetable}{lrr}
+\toprule\rowcolor{HeaderBlue}
+Group & \shortstack{Adaptive vs fixed\\M9 vs M8} & \shortstack{Borrowed vs local penalty\\M8$^{\prime}$ vs M8}\\\midrule
+UrbanEV & $-1.9^{*}$ & $-2.2^{*}$\\
+CHARGED (5 cities) & $+0.4^{*}$ & $+13.5^{*}$\\
+CHARGED Shenzhen & $+0.3^{*}$ & $+2.9^{*}$\\\bottomrule
+\end{evidencetable}\par\smallskip
+{\footnotesize Negative values favor the first method. $^{*}$ Holm-adjusted $p<0.05$.}
+\band{\textbf{RQ2 answer.} Fixed retention helped most clearly in CHARGED Shenzhen; adaptive gains were limited, and the effect of borrowing a penalty varied by dataset.}
+\say{Nhắc kết quả fixed ở slide trước. Đọc hai cột: thích ứng so với cố định, và mức phạt vay so với mức phạt chọn trên Development của chính bộ đang đánh giá. Dấu sao là có ý nghĩa sau hiệu chỉnh Holm. Một phần trăm âm có lợi cho phương pháp đứng trước. Đây là cấu hình đã khóa trước khi chạy Final.}
+\end{slide}
+
+% 44
+\begin{slide}{Distribution of station-level gains}{Thesis §§5.3.3–5.4, Fig.~5.4}
+\[
+ g_s=\log\frac{\mathrm{MAE}_{\mathrm{M7},s}}{\mathrm{MAE}_{\mathrm{M3},s}}
+\]
+\chart[3.42cm]{p4-gain-ecdf}
+{\small The curves show the percentage change in MAE. Transfer increased MAE at \textbf{5.6--19.7\%} of stations, depending on group and \(k\).}
+\say{Nêu công thức lợi ích theo trạm. Log ratio âm tương ứng với giảm MAE, và chiều dấu không đổi khi biểu diễn theo phần trăm trên hình. Chỉ đường 0 và các trạm nằm bên phải, tức có sai số tăng sau chuyển giao.}
+\end{slide}
+
+% 45
+\begin{slide}{RQ3 station features and within-dataset gains}{Thesis §§3.3, 5.3.3}
+\centering\small
+\begin{evidencetable}{ll}
+\toprule\rowcolor{HeaderBlue}Feature & Meaning\\\midrule
+Mean energy & Utilization level\\
+Coefficient of variation & Relative variability\\
+Share of valid zero hours & Sparsity\\
+Daily-profile rank similarity & Alignment with the city's source profile\\\bottomrule
+\end{evidencetable}
+\band{Use these features from the first $k$ days to study station gains. The busy and sparse examples on slide 15 illustrate differences in utilization and variability.}
+\say{Bốn đặc trưng chỉ dùng để phân tích sau đánh giá. Mỗi trạm được đối chiếu với chính nó giữa M3 và M7. UrbanEV luôn là luồng DLinear và CHARGED luôn là luồng GRU. Kết quả về các liên hệ không phải là đối chiếu hai backbone trên cùng dataset.}
+\end{slide}
+
+% 46
+\begin{slide}{RQ3 · Station-level gains}{Thesis §5.3.3, Table A.7 · \href{https://www.jstor.org/stable/1412159}{Spearman (1904)}}
+\centering\small
+Spearman correlation with station log-MAE ratio · 7 initial days\par\smallskip
+\begin{evidencetable}{lrr}
+\toprule\rowcolor{HeaderBlue}Initial feature & UrbanEV & CHARGED (5 cities)\\\midrule
+Mean energy & $-0.17$ & $-0.20$\\
+Coefficient of variation & $+0.27$ & $+0.61$\\
+Share of valid zero hours & $+0.21$ & $+0.63$\\
+Daily-profile rank similarity & $-0.29$ & $+0.35$\\\bottomrule
+\end{evidencetable}\par\smallskip
+{\footnotesize In CHARGED Shenzhen, only variability showed the same association.}
+\band{\textbf{RQ3 answer.} Busier, more regular stations tended to gain more in these two groups. Predictive accuracy remains untested.}
+\say{Chỉ mean âm và hệ số biến thiên dương, nghĩa là trạm bận hơn và đều hơn thường có lợi ích lớn hơn. Hai cột chỉ là UrbanEV và nhóm CHARGED năm thành phố. Độ giống hồ sơ theo giờ đổi dấu giữa hai nhóm. Đây là tương quan, không đánh giá độ chính xác dự báo cho trạm mới.}
+\end{slide}
+
+% 47
+\setdeckpart{Results Summary}
+\begin{slide}{Answers to the three research questions}{Thesis §6.1}
+\begin{itemize}\setlength{\itemsep}{10pt}
+\item \textbf{RQ1 · Transfer.} Fine-tuning improved on seasonal and target-only forecasts. Chronos-2 led overall.
+\item \textbf{RQ2 · Retention.} Fixed retention helped most clearly in CHARGED Shenzhen. Adaptive gains were limited, and the effect of penalty reuse varied by dataset.
+\item \textbf{RQ3 · Stations.} Busier, more regular stations tended to gain more on UrbanEV and the CHARGED five-city pool. Prediction remains untested.
+\end{itemize}
+{\small\muted{Dataset and backbone vary together in cross-dataset comparisons.}}\par
+\say{Chốt ba câu trả lời trong khoảng hai mươi giây. Hội đồng đã xem bảng trước đó, nên không đọc lại số liệu. Sau đó chuyển sang phần nhóm đã đóng góp gì để có được bằng chứng này.}
+\end{slide}
+
+% 48
+\setdeckpart{Conclusion}
+\begin{slide}{Empirical Contributions}{Thesis §1.4}
+\begin{enumerate}\setlength{\itemsep}{7pt}
+\item \textbf{Common benchmark.} Matched stations and hours across 1–56 initial days.
+\item \textbf{Retention analysis.} Measured penalty effects by history length and tested an adaptive schedule.
+\item \textbf{Station-level analysis.} Measured the distribution of gains and their associations with early features.
+\item \textbf{Cross-dataset check.} Tested penalty reuse and compared station-level associations across datasets.
+\end{enumerate}
+
+\say{Nhấn mạnh đóng góp thực nghiệm: benchmark chung, đánh giá lịch phạt theo lượng dữ liệu, phân tích lợi ích từng trạm và kiểm tra khi dùng lại mức phạt giữa hai bộ.}
+\end{slide}
+
+% 49
+\begin{slide}{Limitations and future work}{Thesis §§5.5, 6.2}
+\begin{itemize}\setlength{\itemsep}{10pt}
+\item \textbf{Cold start.} Replay simulates limited history at screened, operating stations.
+\item \textbf{Data quality.} UrbanEV energy is estimated, and the CHARGED publisher filled some values.
+\item \textbf{Next steps.} Validate at newly opened stations and compare penalty-selection rules that favor weaker penalties when candidates are close.
+\end{itemize}
+\say{Nêu hai giới hạn ảnh hưởng đến cách áp dụng kết quả. Cold start mô phỏng chưa phản ánh giai đoạn khách hàng làm quen với trạm mới mở. Dữ liệu còn có giá trị ước tính hoặc được điền. Hướng tiếp theo là dùng dữ liệu có ngày khai trương thực tế và thử cách chọn mức phạt ít ưu tiên giá trị lớn hơn.}
+\end{slide}
+
+% 50
+\shortref{}
+\begin{frame}
+\centering
+\vspace{.6cm}
+\includegraphics[width=1.7cm]{Images/pr157-fpt-logo.png}\par
+\vspace{.6cm}
+{\fontsize{24}{28}\selectfont\bfseries\color{DeepBlue}Thank you\par}
+\vspace{.3cm}
+{\Large Questions \& Answers\par}
+\say{Cảm ơn hội đồng và mời đặt câu hỏi.}
+\end{frame}
+
