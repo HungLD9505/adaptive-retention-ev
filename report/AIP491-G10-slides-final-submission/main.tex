@@ -1,0 +1,12 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{preamble}
+\begin{document}
+\input{parts/front}
+\input{parts/01-duc}
+\input{parts/02-manh-hung}
+\input{parts/03-duc-hung}
+\input{parts/04-quyen}
+\ifnum\value{framenumber}=50\relax\else
+  \PackageError{AIP491}{Expected exactly 50 main frames}{Check parts/front.tex and the four speaking parts.}
+\fi
+\end{document}
