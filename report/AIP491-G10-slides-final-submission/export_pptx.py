@@ -1,13 +1,12 @@
 """Export the compiled Beamer deck to PowerPoint with native speaker notes."""
 
+import re
 from io import BytesIO
 from pathlib import Path
-import re
 
 import pymupdf
 from pptx import Presentation
 from pptx.util import Inches
-
 
 PARTS = (
     "front",
@@ -25,20 +24,20 @@ def braced_arguments(source, start, count):
         while end < len(source) and source[end].isspace():
             end += 1
         if source[end] != "{":
-            raise ValueError(f"Expected a braced argument near {source[end:end + 45]!r}")
+            raise ValueError(f"Expected a braced argument near {source[end : end + 45]!r}")
         start = end + 1
         end = start
         depth = 1
         while depth and end < len(source):
             char = source[end]
-            if char == "\\" and source[end + 1:end + 2] in {"{", "}"}:
+            if char == "\\" and source[end + 1 : end + 2] in {"{", "}"}:
                 end += 2
                 continue
             depth += (char == "{") - (char == "}")
             end += 1
         if depth:
             raise ValueError("Unclosed TeX argument")
-        values.append(source[start:end - 1])
+        values.append(source[start : end - 1])
     return end, values
 
 
@@ -80,8 +79,11 @@ def export(root):
             pixels = page.get_pixmap(matrix=pymupdf.Matrix(scale_x, scale_y), alpha=False)
             slide = deck.slides.add_slide(deck.slide_layouts[6])
             slide.shapes.add_picture(
-                BytesIO(pixels.tobytes("png")), 0, 0,
-                width=deck.slide_width, height=deck.slide_height,
+                BytesIO(pixels.tobytes("png")),
+                0,
+                0,
+                width=deck.slide_width,
+                height=deck.slide_height,
             )
             slide.notes_slide.notes_text_frame.text = f"{speaker}\n\n{body}"
     deck.core_properties.title = "AIP491 G10 · Capstone Project Defense"
