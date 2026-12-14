@@ -1,0 +1,109 @@
+% Style of the AIP491 G10 defense deck (XeLaTeX).
+\usefonttheme{serif}
+\usefonttheme{professionalfonts}
+\usepackage{fontspec}
+\setmainfont[BoldFont=lmroman10-bold.otf,ItalicFont=lmroman10-italic.otf,BoldItalicFont=lmroman10-bolditalic.otf]{lmroman10-regular.otf}
+\usepackage{amsmath,amssymb,array,booktabs,colortbl,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{Ink}{HTML}{101010}
+\definecolor{Ash}{HTML}{49515B}
+\definecolor{Rule}{HTML}{B9C2C8}
+\definecolor{Accent}{HTML}{A43712}
+\definecolor{DeepBlue}{HTML}{173B59}
+\definecolor{HeaderBlue}{HTML}{BED5E9}
+\definecolor{ResultBlue}{HTML}{EAF2F8}
+\definecolor{TableRule}{HTML}{647F95}
+
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{frametitle}{fg=Ink,bg=white}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.85cm,text margin right=0.85cm}
+
+% Small section tag above each frame title, e.g. \setdeckpart{Data}.
+\newcommand{\deckpart}{}
+\newcommand{\setdeckpart}[1]{\gdef\deckpart{#1}}
+\newcommand{\sectiontag}{%
+  \begingroup\setlength{\fboxsep}{2.2pt}%
+    \colorbox{ResultBlue}{\hspace{1.6pt}{\fontsize{6.8}{8.3}\selectfont
+      \bfseries\color{DeepBlue}\strut\MakeUppercase{\deckpart}}\hspace{1.6pt}}%
+  \endgroup}
+
+\setbeamertemplate{frametitle}{%
+  \vspace{0.22cm}%
+  \begin{beamercolorbox}[wd=\textwidth,sep=0pt]{frametitle}%
+    \noindent\sectiontag\par\vspace{0.11cm}%
+    \hbox to \textwidth{\strut\insertframetitle\hfil
+       \raisebox{-0.16cm}{\includegraphics[width=1.20cm]{Images/pr157-fpt-logo.png}}}%
+    \vspace{0.12cm}{\color{Rule}\hrule height 0.35pt}%
+  \end{beamercolorbox}\vskip0.20cm
+}
+
+% Footer: thesis reference on the left (\shortref{Thesis \S5.3}), page number on the right.
+\newcommand{\shortref}[1]{\gdef\deckref{#1}}
+\newcommand{\deckref}{}
+\setbeamertemplate{footline}{%
+   \hbox to \paperwidth{\hskip0.85cm\color{Ash}\scriptsize\strut\deckref
+      \hfil\insertframenumber/50\hskip0.85cm}\vskip0.22cm}
+
+\setlength{\tabcolsep}{9pt}
+\renewcommand{\arraystretch}{1.24}
+\newenvironment{evidencetable}[1]{%
+  \begingroup\arrayrulecolor{TableRule}\setlength{\arrayrulewidth}{0.42pt}%
+  \begin{tabular}{#1}%
+}{\end{tabular}\endgroup}
+\setlength{\abovedisplayskip}{8pt}
+\setlength{\belowdisplayskip}{8pt}
+\newcommand{\remark}[1]{\par\smallskip{\small\color{Ash}#1}\par}
+\newcommand{\key}[1]{\textcolor{DeepBlue}{\textbf{#1}}}
+\tikzset{flowarr/.style={-{Latex[length=2.2mm]},draw=DeepBlue,line width=.6pt},
+  flowlabel/.style={align=center,font=\normalsize,inner sep=2pt}}
+
+\hypersetup{pdftitle={Adaptive Transfer Learning for Cold-Start Electric Vehicle Charging Demand Forecasting},pdfauthor={AIP491 Group 10}}
+
+% Row with a label, a bold answer and a short explanation (used for RQ summaries).
+\newcommand{\briefrow}[3]{%
+  \noindent\begin{minipage}[t]{0.09\textwidth}
+    \raggedright\key{#1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.89\textwidth}
+    \raggedright\textbf{#2}\par\vspace{0.065cm}\small #3
+  \end{minipage}\par
+}
+\usetikzlibrary{calc}
+
+% Lists: small square bullets and plain numbers in the accent blue.
+\setbeamertemplate{itemize item}{\raisebox{0.2em}{\color{DeepBlue}\rule{0.3em}{0.3em}}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.2em}{\color{Ash}\rule{0.25em}{0.25em}}}
+\setbeamertemplate{enumerate item}{\color{DeepBlue}\insertenumlabel.}
+
+% Helpers for the 50-frame edition. The colors and frame templates above come from 146c1b8.
+\ifdefined\Rehearsal\setbeameroption{show notes}\else\setbeameroption{hide notes}\fi
+\newcommand{\speaker}{}
+\newcommand{\owner}[1]{\renewcommand{\speaker}{#1}}
+\newcommand{\say}[1]{\note{\textbf{\speaker}\par\medskip #1}}
+\newenvironment{slide}[2]{\shortref{#2}\begin{frame}[environment=slide]{#1}}{\end{frame}}
+\newcommand{\highlight}[1]{\textcolor{Accent}{\textbf{#1}}}
+\newcommand{\muted}[1]{\textcolor{Ash}{#1}}
+\newcommand{\band}[1]{\par\smallskip\noindent\begingroup\setlength{\fboxsep}{7pt}%
+  \colorbox{ResultBlue}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\raggedright\small #1}}\endgroup\par}
+\newcommand{\chart}[2][4.62cm]{\centering
+  \includegraphics[width=\linewidth,height=#1,keepaspectratio]{Images/#2.pdf}\par}
+\newcommand{\sidechart}[3]{%
+  \begin{columns}[c,onlytextwidth]
+    \column{.54\textwidth}\chart[5.05cm]{#1}
+    \column{.41\textwidth}\raggedright #2\par\medskip\small\muted{#3}
+  \end{columns}}
+\newcommand{\rowlabel}[2]{\noindent\begin{minipage}[t]{.22\textwidth}\raggedright\bfseries #1\end{minipage}%
+  \hfill\begin{minipage}[t]{.745\textwidth}\raggedright #2\end{minipage}\par\medskip}
+\tikzset{flow/.style={-{Latex[length=2.1mm]},draw=DeepBlue,thick},
+  tile/.style={fill=ResultBlue,draw=TableRule,line width=.45pt,minimum height=.78cm,align=center,
+    font=\small\bfseries,inner xsep=7pt},
+  hi/.style={tile,draw=Accent,fill=white,line width=.7pt}}
+\newcommand{\flowthree}[3]{\begin{center}\begin{tikzpicture}
+  \node[tile,minimum width=3.45cm] (a) at (0,0) {#1};
+  \node[tile,minimum width=3.45cm] (b) at (4.5,0) {#2};
+  \node[hi,minimum width=3.45cm] (c) at (9,0) {#3};
+  \draw[flow](a)--(b);\draw[flow](b)--(c);
+  \end{tikzpicture}\end{center}}

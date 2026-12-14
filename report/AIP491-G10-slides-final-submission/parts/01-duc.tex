@@ -1,0 +1,98 @@
+% 03–09 · Nguyễn Hữu Đức
+\owner{Nguyễn Hữu Đức}
+
+% 03
+\setdeckpart{Introduction \& Problem}
+\begin{slide}{Day-ahead forecasting at a new station}{Thesis §§1.1, 1.3, 2.1}
+\band{\textbf{Target station.} Even a new station with little history needs an hourly forecast to anticipate demand peaks and plan operations.}
+\flowthree{Observed history\\through today}{Issue once a day\\at midnight}{24 hourly forecasts\\in kWh}
+\begin{center}
+\begin{tikzpicture}
+\foreach \x in {0,...,23}{\fill[ResultBlue,rounded corners=.5pt] (.43*\x,0) rectangle ++(.34,.54);}
+\foreach \x/\h in {0/00,6/06,12/12,18/18,23/23}{\node[font=\scriptsize] at (.43*\x+.17,-.21){\h};}
+\draw[Accent,thick] (0,.67)--(10.24,.67);
+\end{tikzpicture}
+\end{center}
+\say{Giới thiệu Target là trạm cần dự báo. Trạm ít lịch sử vẫn cần biết giờ nào ngày mai có nhu cầu cao để chuẩn bị vận hành. Cuối ngày phát một lần 24 giá trị kWh, mỗi giá trị ứng với một giờ của ngày kế tiếp. Tác động lên vận hành là động cơ của nghiên cứu.}
+\end{slide}
+
+% 04
+\begin{slide}{Cold-start history}{Thesis §§1.3, 3.4}
+\begin{center}\begin{tikzpicture}
+\node[anchor=east,font=\bfseries] at (0,1.3) {Source station};
+\node[anchor=east,font=\bfseries] at (0,0) {Target station};
+\fill[ResultBlue,rounded corners=2pt] (.30,1) rectangle (8.95,1.59);
+\fill[ResultBlue!37,rounded corners=2pt] (.30,-.30) rectangle (8.95,.29);
+\fill[Accent,rounded corners=2pt] (7.23,-.30) rectangle (8.95,.29);
+\node[font=\small] at (4.62,1.29) {Longer operational record};
+\node[font=\small,text=Ash] at (4.13,0) {Earlier history withheld};
+\node[font=\scriptsize\bfseries,text=white] at (8.1,0) {Last $k$ days};
+\draw[Ash,dashed] (9.08,-.58)--(9.08,1.8);
+\node[anchor=west,font=\small,align=left] at (9.20,.6) {Forecast\\begins};
+\end{tikzpicture}\end{center}
+\band{Use the longer history of Source stations in the same city. The Target sees only its last $k$ days before the cutoff.}
+\say{So sánh hai thanh lịch sử. Nguồn có nhiều ngày để học, còn lịch sử ngắn ở đích có thể bỏ sót nhịp theo tuần. Giải thích nghiên cứu mô phỏng cold start bằng cách che lịch sử trước đó.}
+\end{slide}
+
+% 05
+\begin{slide}{Forecasting alternatives}{Thesis §§4.2–4.6, Table 4.1}
+\centering
+\begin{evidencetable}{ll}
+\toprule\rowcolor{HeaderBlue} Approach & Information used\\\midrule
+Seasonal naive & Energy at the matching hour yesterday or last week\\
+Target-only & Local history, with a randomly initialized model\\
+Same-city transfer & Local history and weights learned at other city stations\\
+Chronos-2 zero-shot & Forecast from local history without local training\\\bottomrule
+\end{evidencetable}
+\say{Luật naive lặp số đo cũ. Target-only học từ đầu tại trạm. Transfer bắt đầu từ trọng số đã học trên trạm cùng thành phố. Chronos-2 nhận chuỗi năng lượng và dự báo trực tiếp. Mã các phương pháp tự huấn luyện được giải thích ở slide 26.}
+\end{slide}
+
+% 06
+\begin{slide}{Study design}{Thesis §§3.4, 4.1, 5.3}
+\begin{center}
+\begin{tikzpicture}
+\foreach \x/\name [count=\i] in {0/{Hourly\\data},3.45/{Common\\protocol},6.90/{Method\\comparison},10.35/{Station-level\\analysis}}
+  \node[tile,minimum width=2.80cm,font=\small\bfseries] (p\i) at (\x,0) {\name};
+\draw[flow] (p1)--(p2);
+\draw[flow] (p2)--(p3);
+\draw[flow] (p3)--(p4);
+\end{tikzpicture}
+\end{center}
+\band{Compare next-day forecasts on matched stations and scoring hours, then examine how gains vary across stations.}
+\say{Nêu mạch tổng thể: chuẩn hóa về dữ liệu giờ, giữ giao thức đánh giá chung để so sánh các phương pháp, rồi phân tích lợi ích theo trạm. Sơ đồ chuyển trọng số chi tiết nằm ở phần phương pháp.}
+\end{slide}
+
+% 07
+\setdeckpart{Related Work \& Research Questions}
+\begin{slide}{Related work}{Thesis §§1.2, 2.3–2.5, Table 2.1}
+\small
+\begin{itemize}\setlength{\itemsep}{8pt}
+\item \textbf{Transfer for EV charging.} Banda et al.\ (2021) adapted residential models to commercial stations. Transfer began to beat training from scratch with roughly 24–60 hours of target data. Narayana Gowda et al. paired transfer with meta-learning for aggregate load. Ali et al. used transfer for probabilistic site forecasts.
+\item \textbf{Retaining source knowledge.} Li et al.\ (2018) proposed L2 regularization toward the starting point (L2-SP). It penalizes changes away from the pretrained weights during fine-tuning. The reported gains were in image classification.
+\item \textbf{Zero-shot forecasting.} A preprint by Yanes-Pulido and Rodrigues reported that Chronos-2 outperformed trained models on UrbanEV at 3–12-hour horizons. Zero-shot means forecasting from a station's history without training on that station.
+\end{itemize}
+\say{Banda chuyển giữa hai loại trạm và khảo sát cách đóng băng lớp. Các bài gần hơn về tải tổng hợp và dự báo xác suất dùng giao thức khác. Li và cộng sự đề xuất giữ trọng số đã học bằng một hạng phạt, với bằng chứng gốc ở phân loại ảnh. Kết quả Chronos-2 trên UrbanEV là preprint ở chân trời 3 đến 12 giờ. Dẫn sang câu hỏi còn bỏ ngỏ cho dự báo 24 giờ tại trạm ít lịch sử.}
+\end{slide}
+
+% 08
+\begin{slide}{Research gaps}{Thesis §§1.2–1.3, 2.5–2.6}
+\small
+\begin{itemize}\setlength{\itemsep}{8pt}
+\item \textbf{A common day-ahead benchmark.} Prior EV studies use different horizons and amounts of target history. The reviewed work leaves open how same-city transfer compares with seasonal naive, target-only and zero-shot forecasts when all use the same 24-hour task and history grows.
+\item \textbf{Retention as history grows.} Prior studies usually freeze or replace layers. The evidence leaves open how strongly to penalize movement from Source at different history lengths, whether to change the penalty during replay, and whether a value carries across datasets.
+\item \textbf{Differences between stations.} Average errors can conceal stations that lose from transfer. It remains unclear which stations gain and what their first days can tell us about the gain.
+\end{itemize}
+\say{Giải thích khoảng trống theo nội dung, không đọc số thứ tự. Một là thiếu phép so trong cùng bài toán dự báo ngày hôm sau khi lịch sử tăng. Hai là chưa rõ mức giữ nguồn, cách thay đổi và khả năng dùng lại. Ba là trung bình không cho biết trạm nào lợi hay hại. Sau đó đọc nguyên văn câu hỏi ở slide kế.}
+\end{slide}
+
+% 09
+\begin{slide}{Research Questions}{Thesis §1.3}
+\begin{description}[RQ3]
+\setlength{\itemsep}{10pt}
+\item[RQ1.] Should a new station with $k$ days of history use transfer, or is a seasonal rule, a target-only model or zero-shot Chronos-2 more accurate?
+\item[RQ2.] How strongly should a transferred model stay close to its source model, should this strength change as the station collects data, and does a strength chosen on one dataset work on another?
+\item[RQ3.] Which stations gain from transfer, and can this be predicted from their first $k$ days?
+\end{description}
+\say{RQ1 so transfer với seasonal, target-only và Chronos-2. RQ2 có ba vế: mức giữ nguồn, cách thay đổi theo lịch sử và khả năng dùng lại giữa hai bộ dữ liệu. RQ3 hỏi về khác biệt giữa các trạm và khả năng dự đoán từ k ngày đầu. Với RQ3, nhóm chỉ trả lời được phần đầu ở mức tương quan; phần dự đoán chưa được kiểm chứng và sẽ nói rõ ở slide 46.}
+\end{slide}
+
