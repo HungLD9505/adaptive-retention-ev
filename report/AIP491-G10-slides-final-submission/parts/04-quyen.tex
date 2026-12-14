@@ -95,8 +95,8 @@ CHARGED (5 cities) & $+0.4^{*}$ & $+13.5^{*}$\\
 CHARGED Shenzhen & $+0.3^{*}$ & $+2.9^{*}$\\\bottomrule
 \end{evidencetable}\par\smallskip
 {\footnotesize Negative values favor the first method. $^{*}$ Holm-adjusted $p<0.05$.}
-\band{\textbf{RQ2 answer.} Fixed retention helped most clearly in CHARGED Shenzhen; adaptive gains were limited, and the effect of borrowing a penalty varied by dataset.}
-\say{Nhắc kết quả fixed ở slide trước. Đọc hai cột: thích ứng so với cố định, và mức phạt vay so với mức phạt chọn trên Development của chính bộ đang đánh giá. Dấu sao là có ý nghĩa sau hiệu chỉnh Holm. Một phần trăm âm có lợi cho phương pháp đứng trước. Đây là cấu hình đã khóa trước khi chạy Final.}
+\band{\textbf{RQ2 answer.} Fixed retention helped most clearly in CHARGED Shenzhen; the adaptive schedule helped on UrbanEV but not on CHARGED, so its benefit was not consistent; the effect of borrowing a penalty also varied by dataset.}
+\say{Nhắc kết quả fixed ở slide trước. Đọc hai cột: thích ứng so với cố định, và mức phạt vay so với mức phạt chọn trên Development của chính bộ đang đánh giá. Dấu sao là có ý nghĩa sau hiệu chỉnh Holm. Một phần trăm âm có lợi cho phương pháp đứng trước. Đây là cấu hình đã khóa trước khi chạy Final. M9 tốt hơn M8 trên UrbanEV (âm 1,9 phần trăm) nhưng kém hơn một chút trên cả hai nhóm CHARGED (dương 0,4 và 0,3 phần trăm), nên lợi ích không nhất quán giữa các bộ dữ liệu. Nếu bị hỏi về penalty yếu: trên CHARGED 5 thành phố, một penalty yếu có thể cho cải thiện khoảng 1 đến 2,5 phần trăm, nhưng đây là phân tích sau khi có kết quả; quy trình chọn λ trên Development đã không chọn mức đó và nhóm không đổi cấu hình sau khi khóa.}
 \end{slide}
 
 % 44
@@ -144,7 +144,7 @@ Daily-profile rank similarity & $-0.29$ & $+0.35$\\\bottomrule
 \begin{slide}{Answers to the three research questions}{Thesis §6.1}
 \begin{itemize}\setlength{\itemsep}{10pt}
 \item \textbf{RQ1 · Transfer.} Fine-tuning improved on seasonal and target-only forecasts. Chronos-2 led overall.
-\item \textbf{RQ2 · Retention.} Fixed retention helped most clearly in CHARGED Shenzhen. Adaptive gains were limited, and the effect of penalty reuse varied by dataset.
+\item \textbf{RQ2 · Retention.} Fixed retention helped most clearly in CHARGED Shenzhen. The adaptive schedule's benefit was not consistent across datasets, and the effect of penalty reuse varied by dataset.
 \item \textbf{RQ3 · Stations.} Busier, more regular stations tended to gain more on UrbanEV and the CHARGED five-city pool. Prediction remains untested.
 \end{itemize}
 {\small\muted{Dataset and backbone vary together in cross-dataset comparisons.}}\par
